@@ -10,6 +10,10 @@ Before setup, review the [Microsoft Learn instructions for connecting with
 the local proxy](https://learn.microsoft.com/power-apps/maker/data-platform/data-platform-mcp-other-clients#connect-using-the-local-proxy)
 for prerequisites, authentication, and client configuration.
 
+For per-organization setup in ChatGPT and Claude, see
+[Custom MCP client setup](../docs/custom-mcp-clients.md), including customer-tenant
+Entra apps, hosted OAuth connectors, local stdio configuration, and troubleshooting.
+
 To start the proxy, replace the example URL with your Dataverse environment
 URL and run:
 

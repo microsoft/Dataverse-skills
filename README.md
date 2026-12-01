@@ -151,6 +151,14 @@ Requires JetBrains AI Assistant with Claude Agent or Codex.
 
 Then ask the agent to **"Connect to Dataverse"** to install the full `dv-*` skill set and set up authentication and MCP. The listing is published at [JetBrains/skills](https://github.com/JetBrains/skills/tree/main/dataverse).
 
+## Connect a custom MCP client
+
+To connect a specific Dataverse organization to ChatGPT or Claude without
+installing this skills plugin, see [Custom MCP client setup](docs/custom-mcp-clients.md).
+The guide separates hosted OAuth connectors (customer-tenant Entra app, consent,
+and environment allowlisting) from local stdio setup for Claude Desktop, Claude
+Code, and Codex CLI.
+
 ## Verify the install
 
 After installation, ask your agent:
