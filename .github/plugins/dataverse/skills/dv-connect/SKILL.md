@@ -56,9 +56,9 @@ After Python is confirmed, check if deps are already present before installing:
 ```
 python -c "from PowerPlatform.Dataverse.client import DataverseClient; import azure.identity, msal, msal_extensions, requests, pandas; print('OK')"
 ```
-If it prints `OK` and pre-check 4 passed (SDK >= 1.2.0), skip pip. Otherwise:
+If it prints `OK` and pre-check 4 passed, skip pip. Otherwise:
 ```
-pip install --upgrade azure-identity requests PowerPlatform-Dataverse-Client pandas msal msal-extensions
+pip install --upgrade azure-identity requests "PowerPlatform-Dataverse-Client>=1.2.0" pandas msal msal-extensions
 ```
 
 `msal` + `msal-extensions` let `scripts/auth.py` reuse the `dataverse auth create` cache -- one sign-in for CLI, MCP, Python.
