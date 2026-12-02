@@ -153,7 +153,7 @@ Present authentication options:
 
 Write `.env` directly — do not instruct the user to create it:
 
-Use one detected `tool_type` to derive both `MCP_CLIENT_ID` and canonical attribution. Set `PLUGIN_VERSION` from the loaded manifest; Antigravity reads the installed root `plugin.json` (`.antigravity-plugin/plugin.json` in source), since bundles omit `.claude-plugin/`.
+Use one detected `tool_type` to derive both `MCP_CLIENT_ID` and canonical attribution. Set `PLUGIN_VERSION` from the loaded manifest (on Antigravity, the installed root `plugin.json`).
 
 ```python
 tool_type = "<copilot | claude | cursor | codex | gemini | antigravity | unknown>"
