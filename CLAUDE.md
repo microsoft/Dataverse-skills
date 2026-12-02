@@ -168,7 +168,7 @@ When a PR changes any published plugin content (`.github/plugins/dataverse/**`),
 
 All thirteen must match. The static eval (`python .github/evals/static_checks.py`) verifies version consistency and will fail if any field drifts.
 
-`mcp_config.json` also pins the `@microsoft/dataverse` package version (Antigravity requires a pinned package). When adopting a newer CLI release, update that pin and the `agy mcp add` command in `skills/dv-connect/references/mcp-configuration.md` together; `EVAL-ANTIGRAVITY-05` fails if they differ.
+`mcp_config.json` also pins the `@microsoft/dataverse` package version (Antigravity requires a pinned package). Whoever bumps the plugin version also moves that pin to the current release (`npm view @microsoft/dataverse version`) and updates the `agy mcp add` command in `skills/dv-connect/references/mcp-configuration.md` to match; `EVAL-ANTIGRAVITY-05` fails if the two differ, but it does not check that the pin is current.
 
 Run the PR-level bump check to verify the bump level matches the structural changes in your branch:
 

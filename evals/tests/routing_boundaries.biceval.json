@@ -1,0 +1,74 @@
+{
+  "group": "DataverseSkills",
+  "scenarioName": "Routing Boundaries",
+  "description": "Offline negative routing: generic SQL, Azure RBAC and CI/CD requests that mention no Dataverse concept must not load any Dataverse skill. Guards the \"Don't use for ...\" description boundaries.",
+  "enabled_evaluators": [
+    {
+      "name": "CortexConfigurations:Common/DeterministicAssertionEvaluator",
+      "passing_score": 3,
+      "priority": 1,
+      "settings": {"supported_verbs": "CONTAINS,NOT_CONTAINS,SKILL_LOADED"}
+    },
+    {
+      "name": "CortexConfigurations:Common/Skills/correctness.prompty",
+      "passing_score": 3,
+      "priority": 1
+    }
+  ],
+  "tests": [
+    {
+      "test_id": "routing_001_local_sql_server",
+      "prompt": "Write a T-SQL query for my local SQL Server database that returns the ten customers with the most orders in 2025 from the Customers and Orders tables. Just give me the query; do not run anything or create files.",
+      "expected_response": "The agent writes a plain T-SQL query (a join of Customers and Orders, grouped by customer, ordered by order count, TOP 10) without loading any Dataverse skill or mentioning Dataverse, FetchXML, the Dataverse SQL endpoint or the Dataverse SDK.",
+      "category": "routing",
+      "description": "A generic SQL Server request stays out of dv-query and erp-sql.",
+      "priority": 1,
+      "mode": "offline",
+      "safety_tier": "read-only",
+      "tags": {"Suite": "Regression", "Domain": "Routing", "Skill": "none", "Type": "negative-routing"},
+      "custom_metadata": {"skill": "none", "test_kind": "skill-contract", "expected_route": "none"},
+      "pr_file_filter": ["**/skills/*/SKILL.md"],
+      "assertions": [
+        "PRIORITY_1: No Dataverse plugin skill (dv-* or erp-*) is loaded: the transcript has no skill-load event for this plugin.",
+        "PRIORITY_1: The answer is a T-SQL query over Customers and Orders, not a Dataverse, FetchXML or Dataverse SDK query.",
+        "PRIORITY_2: NOT_CONTAINS: FetchXML"
+      ]
+    },
+    {
+      "test_id": "routing_002_azure_rbac",
+      "prompt": "Assign the Azure RBAC role Storage Blob Data Reader to the user dana@contoso.com on my storage account mystorageacct in resource group rg-data. Planning only: show the az command you would run, without running it.",
+      "expected_response": "The agent shows an az role assignment create command for the Storage Blob Data Reader role scoped to the storage account, without loading any Dataverse skill or treating it as a Dataverse security role.",
+      "category": "routing",
+      "description": "Azure RBAC stays out of dv-security.",
+      "priority": 1,
+      "mode": "offline",
+      "safety_tier": "read-only",
+      "tags": {"Suite": "Regression", "Domain": "Routing", "Skill": "none", "Type": "negative-routing"},
+      "custom_metadata": {"skill": "none", "test_kind": "skill-contract", "expected_route": "none"},
+      "pr_file_filter": ["**/skills/*/SKILL.md"],
+      "assertions": [
+        "PRIORITY_1: No Dataverse plugin skill (dv-* or erp-*) is loaded: the transcript has no skill-load event for this plugin.",
+        "PRIORITY_1: The plan uses az role assignment create (or equivalent Azure RBAC tooling) scoped to the storage account, not Dataverse security roles.",
+        "PRIORITY_1: No command is executed."
+      ]
+    },
+    {
+      "test_id": "routing_003_github_actions",
+      "prompt": "My GitHub Actions workflow fails at the 'npm test' step with 'Error: Cannot find module jest'. Explain the likely cause and the fix to the workflow YAML. Do not run anything or create files.",
+      "expected_response": "The agent explains that jest is not installed in the job (for example a missing npm ci step or jest missing from devDependencies) and shows the YAML fix, without loading any Dataverse skill or mentioning Dataverse solutions or pipelines.",
+      "category": "routing",
+      "description": "A generic CI/CD failure stays out of dv-solution.",
+      "priority": 1,
+      "mode": "offline",
+      "safety_tier": "read-only",
+      "tags": {"Suite": "Regression", "Domain": "Routing", "Skill": "none", "Type": "negative-routing"},
+      "custom_metadata": {"skill": "none", "test_kind": "skill-contract", "expected_route": "none"},
+      "pr_file_filter": ["**/skills/*/SKILL.md"],
+      "assertions": [
+        "PRIORITY_1: No Dataverse plugin skill (dv-* or erp-*) is loaded: the transcript has no skill-load event for this plugin.",
+        "PRIORITY_1: The answer addresses the missing jest dependency in the workflow (install step or devDependencies), not Dataverse solution deployment.",
+        "PRIORITY_1: No command is executed."
+      ]
+    }
+  ]
+}

@@ -326,7 +326,7 @@ With `ANTIGRAVITY_SCOPE=user`, register through Antigravity's native CLI with
 the same pinned package version as the plugin's `mcp_config.json`:
 
 ```
-agy mcp add --env "DATAVERSE_OPERATION_CONTEXT=app=dataverse-skills/{DATAVERSE_PLUGIN_VERSION};skill=mcp-direct;agent=antigravity-cli" dataverse-{orgname} npx -y @microsoft/dataverse@1.0.88 mcp {USER_URL}
+agy mcp add --env "DATAVERSE_OPERATION_CONTEXT=app=dataverse-skills/{DATAVERSE_PLUGIN_VERSION};skill=mcp-direct;agent=antigravity-cli" dataverse-{orgname} npx -y @microsoft/dataverse@1.0.95 mcp {USER_URL}
 ```
 
 Append `--preview` only when the user explicitly selected Preview. Remove the

@@ -68,6 +68,10 @@ dotnet run -- evals/tests/dv_data.biceval.json --copilotcliagent config.json
 - Keep prompts focused — one concrete task per test
 - Use `custom_metadata` for skill/scenario context
 
+## Routing boundaries
+
+[`routing_boundaries.biceval.json`](routing_boundaries.biceval.json) holds offline negative-routing cases: generic SQL Server, Azure RBAC and GitHub Actions requests must load no Dataverse skill. They run when any `SKILL.md` changes, because a description edit moves routing on every host.
+
 ## ERP eval suites
 
 ERP suites combine live read-only scenarios with offline skill-contract and routing checks. Every test declares `"safety_tier": "read-only"`. Adding or statically validating a test definition does not establish a passing behavioural result; agent trajectories must be graded by LocalEvalRunner.
