@@ -1,17 +1,19 @@
 ---
 name: dv-data
-description: Record-level CRUD and bulk operations — create, update, delete, upsert, CSV import, multi-table foreign-key loads, AI-generated sample data. Use when the user wants to write, modify, seed, or import data records into Dataverse tables.
+description: Record-level CRUD and bulk operations — create, update, delete, upsert, CSV import, multi-table foreign-key loads, AI-generated sample data. Use when the user wants to write, modify, seed, or import data records into Dataverse tables, or plan or perform Finance and Operations (ERP) record writes and DMF package imports.
 ---
 
 # Skill: Data — Create, Update, Delete, and Bulk Import
 
 > **This skill uses Python and the Dataverse CLI.** Do not use Node.js, JavaScript, or any other language for Dataverse scripting. If you are about to run `npm install` or write a `.js` file, STOP — you are going off-rails. See the overview skill's Hard Rules.
 
+**ERP exception, including planning-only requests:** load **dv-overview**, then read [`references/erp-writes.md`](references/erp-writes.md). ERP writes and DMF imports do not use the Dataverse SDK guidance below. A request not to execute operations still permits loading skills and reading local references.
+
 Use the official Microsoft Power Platform Dataverse Client Python SDK for all data write operations.
 
 **Official SDK:** https://github.com/microsoft/PowerPlatform-DataverseClient-Python
 **PyPI package:** `PowerPlatform-Dataverse-Client` (this is the only official one — do not use `dataverse-api` or other unofficial packages)
-**Status:** GA (`1.0.0`, Production/Stable)
+**Status:** GA (`1.2.0`, Production/Stable)
 
 ## Skill boundaries
 
@@ -54,7 +56,7 @@ import requests                        # WRONG for SDK-supported ops
 - Record writes: create, update, delete
 - Record reads within write workflows (e.g., lookup resolution) — for standalone queries see **dv-query**
 - Upsert (with alternate key support)
-- Bulk operations: `CreateMultiple`, `UpdateMultiple`, `UpsertMultiple`
+- Bulk operations: `CreateMultiple`, `UpdateMultiple`, `UpsertMultiple`, bulk delete (`records.delete(table, [ids])` runs the server-side BulkDelete action), multi-operation batching (`client.batch`)
 - File column uploads (chunked for files >128MB)
 - Context manager with HTTP connection pooling
 
@@ -65,7 +67,6 @@ Forms/views (`systemform`/`savedquery`) **are** ordinary records — create/modi
 - N:N record association — CLI `dataverse data associate`, or `POST /api/data/v9.2/<entity>(<id>)/<nav-property>/$ref`
 - `$apply` aggregation — use `client.query.fetchxml()`; see **dv-query**
 - Unbound actions (e.g., `PublishXml`, `InstallSampleData`) — `dataverse api request`/`invoke`
-- DeleteMultiple, general OData batching
 
 ### Dataverse CLI data examples (copy-paste ready)
 
@@ -186,7 +187,12 @@ client.records.update("new_ticket", "<record-guid>",
 ## Delete a Record
 
 ```python
+# Single record
 client.records.delete("new_ticket", "<record-guid>")
+
+# Bulk delete — pass a list of ids; runs the server-side BulkDelete action (one async job, not N calls)
+job_id = client.records.delete("new_ticket", [id1, id2, id3])
+# use_bulk_delete=False deletes each id sequentially instead
 ```
 
 ---

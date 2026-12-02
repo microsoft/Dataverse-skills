@@ -1,6 +1,6 @@
 ---
 name: erp-xpp
-description: Finance and Operations X++ development lifecycle — scaffold models, author classes, custom services/APIs, and data entities, install matching SDKs, compile deployable packages, deploy packages, synchronize databases, and verify deployed artifacts. Use when the user wants to create, build, compile, package, deploy, DB-sync, or verify X++ customizations, or complete an end-to-end ERP code change.
+description: X++ code development lifecycle for Finance and Operations — scaffold models, author classes, custom services/APIs, and data entities, install matching SDKs, compile deployable packages, deploy packages, synchronize databases, and verify deployed artifacts. Use when the user explicitly requests creating, building, compiling, packaging, deploying, DB-syncing, or verifying X++ customizations, or an end-to-end ERP code change.
 ---
 
 # Skill: Finance and Operations X++ Development
@@ -17,6 +17,8 @@ description: Finance and Operations X++ development lifecycle — scaffold model
 > 8. **All additional validation after an ERP X++ package deployment is opt-in.** After `pac package deploy --package-type erp`, capture PAC's terminal result, then ask whether the user wants any further validation and which checks to run. Do not query the async operation, execute an X++ artifact, query its ERP entity, or test its security unless selected. For runtime validation, confirm exact inputs, success criteria, and failure criteria; never invent values or execute an unapproved failure path. This rule is scoped to ERP X++ package deployment, not Dataverse solution ALM.
 
 PAC CLI is the managed surface for the X++ lifecycle. Do not replace these commands with raw Dataverse APIs, direct calls to the ERP sidecar, LCS upload automation, or hand-written compiler invocations.
+
+For a planning-only X++ request, loading skills and reading local references is allowed; do not make environment calls or write local files.
 
 ## Intent routing
 
@@ -41,6 +43,7 @@ PAC CLI is the managed surface for the X++ lifecycle. Do not replace these comma
 |---|---|
 | Connect/authenticate, install or update PAC CLI | **dv-connect** |
 | Read or analyze ERP business data | **dv-query** |
+| Explicit direct developer-database SQL access or temporary SQL credentials | **erp-sql** |
 | Create/update/delete ERP business records or import DMF data | **dv-data** |
 | List/cancel ERP batch jobs | **dv-admin** |
 | Dataverse solution ALM | **dv-solution** |

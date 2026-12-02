@@ -34,6 +34,8 @@ Learn more about the Dataverse plugin for AI coding agents:
   - [dv-solution](https://learn.microsoft.com/power-apps/developer/data-platform/agents-plugin/reference#dv-solution)
   - [dv-admin](https://learn.microsoft.com/power-apps/developer/data-platform/agents-plugin/reference#dv-admin)
   - [dv-security](https://learn.microsoft.com/power-apps/developer/data-platform/agents-plugin/reference#dv-security)
+  - [erp-sql](https://learn.microsoft.com/power-apps/developer/data-platform/agents-plugin/reference#erp-sql)
+  - [erp-xpp](https://learn.microsoft.com/power-apps/developer/data-platform/agents-plugin/reference#erp-xpp)
   - [Skill selection examples](https://learn.microsoft.com/power-apps/developer/data-platform/agents-plugin/reference#skill-selection-examples)
 
 ## Contributing

@@ -150,7 +150,7 @@ Contributors who aren't on the maintainers team need two team members to review.
 
 ## Version Bumping
 
-When a PR changes skill files (`.github/plugins/dataverse/skills/**`), bump the plugin version before merging. Version must be updated in all eight fields (across six files):
+When a PR changes any published plugin content (`.github/plugins/dataverse/**`), bump the plugin version before merging. Version must be updated in all twelve fields (across nine files):
 
 1. `.github/plugin/marketplace.json` — top-level `metadata.version`
 2. `.github/plugin/marketplace.json` — plugin entry `version`
@@ -160,13 +160,17 @@ When a PR changes skill files (`.github/plugins/dataverse/skills/**`), bump the 
 6. `.github/plugins/dataverse/.codex-plugin/plugin.json` — `version`
 7. `.cursor-plugin/marketplace.json` — top-level `metadata.version`
 8. `.cursor-plugin/marketplace.json` — plugin entry `version`
+9. `.github/plugins/dataverse/gemini-extension.json` — `version`
+10. `.github/plugins/dataverse/gemini-extension.json` — the `dataverse-skills/<version>` segment of `mcpServers.dataverse.env.DATAVERSE_OPERATION_CONTEXT`
+11. `gemini-extension.json` (repo root, read by the Gemini CLI extensions gallery) — `version`
+12. `.github/plugins/dataverse/.antigravity-plugin/plugin.json`: `version` (Antigravity Marketplace)
 
-All eight must match. The static eval (`python .github/evals/static_checks.py`) verifies version consistency and will fail if any of the eight fields drift.
+All twelve must match. The static eval (`python .github/evals/static_checks.py`) verifies version consistency and will fail if any field drifts.
 
 Run the PR-level bump check to verify the bump level matches the structural changes in your branch:
 
 ```bash
-python .github/evals/version_bump_check.py
+python .github/evals/version_bump_check.py --base origin/main
 ```
 
 It compares your branch to `main` and flags common mistakes — e.g., adding a new skill without a MINOR bump, or removing a skill without a MAJOR bump.
