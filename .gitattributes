@@ -1,0 +1,2 @@
+# Commit text files with LF so diffs show only real changes, whatever the contributor's platform.
+* text=auto eol=lf
