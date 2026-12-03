@@ -1347,20 +1347,22 @@ def _run_bootstrap(url):
     print("  Next: pip install deps (if needed), then: python scripts/auth.py --check", flush=True)
 
 
-if __name__ == "__main__":
+def _main(argv=None):
     import argparse
 
     parser = argparse.ArgumentParser(
-        description="Acquire a Dataverse token, or verify the environment is reachable."
+        description="Set up Dataverse auth or verify that the environment is reachable.",
+        allow_abbrev=False,
     )
-    parser.add_argument(
+    actions = parser.add_mutually_exclusive_group(required=True)
+    actions.add_argument(
         "--check",
         action="store_true",
-        help="Make a REAL data-plane call and report reachability instead of printing a token. "
+        help="Make a REAL data-plane call and report reachability without printing a token. "
         "A token can be minted while the org domain is blocked (restricted-egress hosts), so "
         "this is the only proof of an actual connection. Exit 0 = reachable, 2 = not reachable.",
     )
-    parser.add_argument(
+    actions.add_argument(
         "--ping",
         action="store_true",
         help="Lightweight reachability check using only stdlib + msal (no SDK import). "
@@ -1369,36 +1371,41 @@ if __name__ == "__main__":
         "org URL, 1 = no config or no token, 2 = token OK but org unreachable. Also writes "
         ".env and copies auth.py to scripts/ if missing.",
     )
-    parser.add_argument(
+    actions.add_argument(
         "--diagnose",
         action="store_true",
         help="Print which credential tiers (service principal / shared cache / az CLI / "
         "interactive) are available, WITHOUT prompting. Use when auth hangs or fails to see "
         "why and which tier would serve the next call.",
     )
-    parser.add_argument(
+    actions.add_argument(
         "--bootstrap", metavar="URL",
         help="One-shot setup: probe URL for tenant, write .env, copy auth.py to scripts/, "
         "save to user-level config. Does not authenticate -- run --check after pip install.",
     )
-    args = parser.parse_args()
+    actions.add_argument(
+        "--print-token",
+        action="store_true",
+        help="Print a raw access token to stdout. Only use in a private terminal or "
+        "non-logging pipeline; never capture the output in agent logs or chat.",
+    )
+    args = parser.parse_args(argv)
 
     if args.diagnose:
         _run_diagnose()
-        sys.exit(0)
+        return 0
 
-    if args.bootstrap:
+    if args.bootstrap is not None:
         _run_bootstrap(args.bootstrap)
-        sys.exit(0)
+        return 0
 
     if args.ping:
         _run_ping()
-        sys.exit(0)
+        return 0
 
-    if not args.check:
-        # Default (unchanged) behavior: print a bearer token.
+    if args.print_token:
         print(get_token())
-        sys.exit(0)
+        return 0
 
     # Reachability gate. A green token is NOT a connection: auth traffic goes to
     # login.microsoftonline.com (often reachable) while the org's data plane
@@ -1414,7 +1421,7 @@ if __name__ == "__main__":
         tables = client.tables.list(select=["LogicalName"])
         print(f"REACHABLE: {url} -- {len(tables)} non-private tables")
         _save_user_config()
-        sys.exit(0)
+        return 0
     except Exception as e:
         print(f"NOT REACHABLE: {url} -- {type(e).__name__}: {e}", flush=True)
         print(
@@ -1423,4 +1430,8 @@ if __name__ == "__main__":
             "report a table count or query result: nothing was retrieved.",
             flush=True,
         )
-        sys.exit(2)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(_main())

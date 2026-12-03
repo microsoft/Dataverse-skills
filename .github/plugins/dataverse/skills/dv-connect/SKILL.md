@@ -153,7 +153,7 @@ Present authentication options:
 
 Write `.env` directly — do not instruct the user to create it:
 
-Use one detected `tool_type` to derive both `MCP_CLIENT_ID` and canonical attribution. Set `PLUGIN_VERSION` from the loaded manifest (on Antigravity, the installed root `plugin.json`).
+Use one detected `tool_type` for `MCP_CLIENT_ID` and attribution. Set `PLUGIN_VERSION` from the loaded manifest (Antigravity: installed root `plugin.json`, or `.antigravity-plugin/plugin.json` in source).
 
 ```python
 tool_type = "<copilot | claude | cursor | codex | gemini | antigravity | unknown>"
@@ -240,22 +240,16 @@ Before metadata work, also confirm the account has the `prvCreateEntity` customi
 
 ## Step 6: Configure MCP server
 
-**Skip this step** only when the current host points to the selected environment:
-- Gemini: `gemini mcp list` resolves bundled server `dataverse` to the selected URL
-- Antigravity: `agy mcp list` contains the selected environment
-- Other hosts: their MCP list or config contains a Dataverse server for the selected URL
+Follow [mcp-configuration.md](references/mcp-configuration.md) for host setup, `MCP_CLIENT_ID`, and consent. Use the URL from `.env` and default to `/api/mcp` (GA).
 
-If MCP is not configured, follow [mcp-configuration.md](references/mcp-configuration.md):
+**Do not register a duplicate** for the selected URL and endpoint:
+- Gemini: reuse bundled `dataverse`; check `gemini mcp list`.
+- Antigravity: reuse bundled `dataverse` (`dataverse_dataverse`); set `DATAVERSE_URL` in plugin setup, not a manual registration.
+- Other hosts: check their MCP list or config.
 
-1. Detect which tool the user is running (Copilot, Claude, Cursor, Codex, Gemini, or Antigravity) from context
-2. Set `MCP_CLIENT_ID` based on tool choice
-3. Get environment URL from `.env`
-4. Default to GA endpoint (`/api/mcp`)
-5. Register the MCP server per host (see the per-host blocks below)
-6. Handle Dataverse admin consent and allowlist — prefer `dataverse mcp allow <MCP_CLIENT_ID>` over the portal (one-time per tenant/environment)
-7. If `ERP_URL` exists, separately allowlist and validate ERP
+After tenant consent, prefer `dataverse mcp allow <MCP_CLIENT_ID>` for environment allowlisting, even with a bundled server. If `ERP_URL` exists, separately allowlist and validate ERP.
 
-**Plugin attribution for MCP:** This plugin uses the **stdio proxy** transport (`npx @microsoft/dataverse mcp <url>`). When registering it, include `DATAVERSE_OPERATION_CONTEXT` in the env block so the CLI appends it to its User-Agent on requests to `/api/mcp`. Build the value from `.env`:
+**MCP attribution:** Bundled servers already set it. For manual stdio proxy registration, set `DATAVERSE_OPERATION_CONTEXT` from `.env` so the CLI includes it in the User-Agent:
 
 ```
 DATAVERSE_OPERATION_CONTEXT=app=dataverse-skills/{DATAVERSE_PLUGIN_VERSION};skill=mcp-direct;agent={DATAVERSE_PLUGIN_AGENT}
@@ -291,7 +285,7 @@ After the editor/CLI restarts, **both** of these must succeed before declaring t
 **Check 1: the host's MCP list shows the Dataverse server connected**
 - Claude: `claude mcp list`
 - Gemini: `gemini extensions list`, then `gemini mcp list`
-- Antigravity: `agy mcp list`; after restart, `/mcp`
+- Antigravity: check the URL in plugin settings and `dataverse_dataverse` in `/mcp` or the IDE MCP list (manual installs: `dataverse-{orgname}`)
 This proves the MCP server starts, but not that data operations work.
 
 **Check 2: Agent successfully lists tables via `describe`/`search` and returns data**

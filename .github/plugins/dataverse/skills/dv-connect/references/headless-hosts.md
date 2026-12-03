@@ -243,9 +243,13 @@ have zero consumers.
 
 ## Step 5 verification on a constrained host
 
-Replace the three-way check (`dataverse auth who` + `pac org who` + `python scripts/auth.py`) with a
-**single sufficient gate**: a green `python scripts/auth.py --check`. A bare `python scripts/auth.py`
-only mints a token and does not prove reachability — always use `--check` here.
+Use a **single sufficient gate**: a green `python scripts/auth.py --check`.
+The bundled `auth.py` exits with usage and does not authenticate when run
+without an option. [Refresh any older workspace copy](helper-scripts.md)
+to get this protection.
+`--print-token` is an explicit opt-in for private, non-logging use only; it
+does not prove reachability. Never run it in an agent session or capture its
+output in logs or chat.
 
 - `dataverse auth who` / `pac org who` failing here is **expected** (Axes 1/2) — not a setup failure.
 - `REACHABLE` => connection verified, continue.

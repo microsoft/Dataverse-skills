@@ -9,7 +9,7 @@
 ## Repo Layout
 - `/solutions/{{SOLUTION_NAME}}/` — unpacked solution source files (source of truth)
 - `/plugins/` — C# Dataverse plugin projects
-- `/.dataverse/` — plugin skills, scripts, and templates (committed, no credentials)
+- `/.dataverse/` — local workspace state that may contain MSAL token caches, including plaintext refresh tokens on headless hosts. Keep `.dataverse/` in `.gitignore` and never commit it.
 - `.env` — local environment config (not committed, gitignored)
 - `.vscode/settings.json` — MCP server config (not committed, gitignored)
 

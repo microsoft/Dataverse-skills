@@ -18,12 +18,14 @@ Guards the #108 invariants:
     SNI options.
 """
 
+import io
 import json
 import os
 import sys
 import tempfile
 import types
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -866,6 +868,42 @@ class SharedCacheClaimsForwarding(_AuthTestBase):
         cred = auth._MsalSharedCacheCredential(app, ["acct"])
         cred.get_token("scope", claims="CH")
         self.assertEqual(app.seen_claims, "CH")
+
+
+class AuthCLI(unittest.TestCase):
+    def test_requires_an_explicit_action_without_acquiring_a_token(self):
+        for argv in ([], ["--print"], ["--diagnose", "--print-token"]):
+            with self.subTest(argv=argv):
+                with mock.patch.object(auth, "get_token") as get_token, \
+                    mock.patch.object(auth, "_run_diagnose") as diagnose, \
+                    redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as exc:
+                    auth._main(argv)
+                self.assertEqual(exc.exception.code, 2)
+                self.assertEqual(stdout.getvalue(), "")
+                get_token.assert_not_called()
+                diagnose.assert_not_called()
+
+    def test_print_token_requires_opt_in(self):
+        with mock.patch.object(auth, "get_token", return_value="mock-access-token") as get_token, \
+                redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(auth._main(["--print-token"]), 0)
+        get_token.assert_called_once_with()
+        self.assertEqual(stdout.getvalue(), "mock-access-token\n")
+
+    def test_check_reports_reachability_without_printing_a_token(self):
+        client = mock.Mock()
+        client.tables.list.return_value = [{"LogicalName": "account"}]
+        with mock.patch.dict(os.environ, {"DATAVERSE_URL": "https://contoso.crm.dynamics.com"}), \
+                mock.patch.object(auth, "load_env"), mock.patch.object(auth, "_save_user_config"), \
+                mock.patch("socket.setdefaulttimeout"), \
+                mock.patch.object(auth, "get_client", return_value=client), \
+                mock.patch.object(auth, "get_token") as get_token, \
+                redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(auth._main(["--check"]), 0)
+        client.tables.list.assert_called_once_with(select=["LogicalName"])
+        get_token.assert_not_called()
+        self.assertEqual(stdout.getvalue(), "REACHABLE: https://contoso.crm.dynamics.com -- 1 non-private tables\n")
 
 
 class WorkspaceTokenCachePath(_AuthTestBase):
