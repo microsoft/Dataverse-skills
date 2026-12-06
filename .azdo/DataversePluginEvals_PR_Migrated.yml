@@ -7,8 +7,8 @@
 # corpus, agent, model and runner) is defined in the template referenced
 # below, so changes to the evaluation do not require changes here.
 #
-# No pipeline builds this file yet. DataversePluginEvals_PR.yml stays the pull
-# request gate until this file replaces it.
+# DataversePluginEvals_PR.yml stays the pull request gate until this file
+# replaces it.
 
 trigger:
   branches:
@@ -22,10 +22,10 @@ pr:
 
 resources:
   repositories:
-  # A service connection dedicated to this gate.
+  # Azure DevOps service connection to the evaluation template repository.
   - repository: dataversePlugin
     type: github
-    endpoint: bic-proxima-dvskills-pr-gate
+    endpoint: bic-proxima-shared-stamp
     name: bic/dataverse-plugin
     ref: refs/heads/main
 
