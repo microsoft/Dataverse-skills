@@ -5,19 +5,23 @@ description: Security-role assignment, user access, application users, business 
 
 # Skill: Security — Role Assignment and Self-Elevation
 
-**This skill uses first-party CLIs — PAC CLI for role changes, Dataverse CLI to verify.** Do NOT write Python scripts for role operations.
+**This skill uses first-party CLIs — PAC CLI for role changes, Dataverse CLI to verify.** Do NOT write Python scripts for role **changes** (grants, user provisioning, or self-elevation). For **read-only** user/role discovery or post-assignment verification when `pac` or `dataverse` CLI is unavailable (or on headless hosts), use the Python SDK (`scripts/auth.py` `get_client("dv-security")`) — see [Read-Only Role Discovery and Verification (SDK Fallback)](#read-only-role-discovery-and-verification-sdk-fallback).
 
 ## Preview Before Running
 
-Role grants and self-elevate are destructive (they change security posture and are logged to Purview). Before running, preview the action in plain prose — target user, role, environment(s) — using placeholders (`<ENV_URL>`, `<USER_EMAIL>`) for anything unknown, and ask for confirmation and missing values in the same turn. Skip the raw `pac admin` block; the user shouldn't have to read CLI syntax to approve a security change.
+Role grants, user provisioning, and self-elevate change security posture and are audited in Microsoft Purview. Before running any security write:
 
-**Key principle:** the user should be able to evaluate what's about to happen from your first response. A bare *"which environment?"* fails that test; a one-line prose preview passes it.
+1. **Verify target entities first (read-only).** When connected, confirm the target environment URL and verify that the requested security role and target user exist (via CLI or SDK read) before presenting an executable command. For a new user or application user not yet in the environment, validate the UPN or application ID GUID format and verify the target security role exists.
+2. **Apply least privilege on elevated roles.** Whenever **System Administrator** (or another broad administrative role) is requested, explicitly warn that it grants unrestricted environment-wide privileges and suggest a narrower role — such as **System Customizer** (for schema and customization work) or **Basic User** (for standard app access) — when appropriate.
+3. **Preview before executing.** State the target environment, user/application identity, resolved role name, security impact, and post-assignment verification plan in plain prose — using placeholders (`<ENV_URL>`, `<USER_EMAIL>`) for anything unknown — and ask for explicit confirmation and any missing values in the same turn. Skip raw CLI boilerplate unless the user specifically asks to see the command.
+
+**Key principle:** the user should be able to evaluate what's about to happen — and whether a narrower role suffices — from your first response. A bare *"which environment?"* fails that test; a clear preview with least-privilege guidance passes it.
 
 ### Examples
 
-**Assign role (user given, env missing):**
+**Assign elevated role (user given, env missing):**
 - ❌ "Which environment should I target?"
-- ✅ "I'll assign **System Administrator** to `user@contoso.com` on `<ENV_URL>`. Confirm to proceed and provide the target environment URL (or 'all' to list and batch)."
+- ✅ "**System Administrator** grants full, unrestricted control over the environment (broader than least privilege — consider **System Customizer** if customization access is sufficient). If you still want **System Administrator**, I'll verify the user and role exist on `<ENV_URL>`, assign the role, and confirm the grant via `systemuserroles_association`. Confirm to proceed (or choose a narrower role) and provide the target environment URL."
 
 **Admin access across all environments:**
 - ❌ "Please provide your email address."
@@ -58,6 +62,24 @@ pac admin assign-user --user <email-or-object-id> --role "System Administrator" 
 | `--application-user` | `-au` | No | Treat user as an application user (service principal) |
 | `--business-unit` | `-bu` | No | Business unit ID. Defaults to the caller's business unit |
 
+### Adding a New User or Application User (Preview Flow)
+
+`pac admin assign-user` also provisions an Entra ID user (or service principal with `--application-user`) into the target Dataverse environment if they do not yet exist there, then assigns the specified role:
+
+```bash
+# Add an Entra ID user and assign a least-privilege role
+pac admin assign-user --user <upn-or-object-id> --role "Basic User" --environment <url>
+
+# Add an Entra application registration as an application user
+pac admin assign-user --user <app-id-guid> --role "Basic User" --environment <url> --application-user
+```
+
+Before running (or when the user asks to prepare a plan without executing):
+1. Validate the UPN format (or application ID GUID format) and confirm the target environment URL.
+2. Verify the target security role (e.g., `Basic User`) exists in the environment via read-only lookup.
+3. Preview the exact environment, user/application identity, resolved role name, least-privilege impact, planned `pac admin assign-user` command, and post-assignment verification query, then wait for explicit confirmation before executing.
+4. Never claim a user or application user exists or that a role was assigned when execution was skipped.
+
 ---
 
 ## Verify the assignment — exit code 0 is not proof
@@ -83,6 +105,40 @@ dataverse api request --target dataverse --method GET \
 If the first query returns no row, the sign-in identity may live on `domainname` (the AAD UPN) rather than `internalemailaddress` (Primary Email) — retry with `%24filter=domainname eq '<upn>'`, or `azureactivedirectoryobjectid eq '<objectid>'` when you assigned by object id. A missing row is not proof the grant failed.
 
 If the target role is absent, the assignment did not take — re-run, read the output, or fall back to self-elevate.
+
+### Read-Only Role Discovery and Verification (SDK Fallback)
+
+When `pac` or `dataverse` CLI is unavailable (or on headless hosts), use the Python SDK (`get_client("dv-security")`) for **read-only** user lookup, role existence checks, and post-assignment verification (never for mutating role assignments):
+
+```python
+import os, sys
+sys.path.insert(0, os.path.join(os.getcwd(), "scripts"))
+from auth import get_client
+
+client = get_client("dv-security")
+
+# Resolve a user by internalemailaddress, falling back to domainname (AAD UPN)
+upn = "user@contoso.com"
+users = list(client.records.list(
+    "systemuser",
+    filter=f"internalemailaddress eq '{upn}' or domainname eq '{upn}'",
+    select=["systemuserid", "fullname", "internalemailaddress", "domainname", "isdisabled"],
+    expand=["systemuserroles_association($select=name)"],
+    top=5,
+))
+for u in users:
+    roles = [r["name"] for r in u.get("systemuserroles_association", [])]
+    print(u["fullname"], "->", roles)
+
+# Verify a target role exists before previewing a grant
+role_matches = list(client.records.list(
+    "role", filter="name eq 'Basic User'", select=["roleid", "name"], top=5,
+))
+print("Matching roles:", len(role_matches))
+```
+
+- When looking up the currently authenticated identity without an email/UPN, resolve `UserId` via `WhoAmI` (or filter active `systemuser` records) and read `systemuserroles_association($select=name)` on that `systemuserid`.
+- For verification after `pac admin assign-user`, treat success strictly as the target role name appearing in `systemuserroles_association` on the same environment — never rely on exit code 0 alone.
 
 ---
 
@@ -130,10 +186,10 @@ pac admin self-elevate --environment https://myorg.crm.dynamics.com
 
 Before running `pac admin self-elevate`, the agent MUST:
 
-1. **State the risk explicitly.** Include this wording (or equivalent) in the pre-run summary:
-   > "This grants YOU System Administrator on `<env>`. The action is logged to Microsoft Purview with your identity and timestamp."
-2. **Capture a reason.** Ask for a one-line reason — ticket ID, incident number, or a free-form note such as `"dev sandbox access — no ticket"`. Echo the reason back in the pre-run summary so the user sees what will be on the record.
-3. **Wait for an explicit confirmation AFTER the user has seen both (1) and (2).** Do NOT accept a bare "yes" given before the risk statement and reason are on screen.
+1. **State the risk, scope, and duration explicitly.** Include this wording (or equivalent) in the pre-run summary:
+   > "This grants YOU broad **System Administrator** privileges on `<env>` (duration and scope governed by the environment's elevation policy). The action is logged to Microsoft Purview with your identity and timestamp."
+2. **Capture a concrete business reason.** Ask for a specific reason — ticket ID, incident number, or a concrete note such as `"dev sandbox troubleshooting — no ticket"`. Echo the target environment, scope/duration, and reason back in the pre-run summary so the user sees what will be recorded.
+3. **Require a fresh, explicit confirmation AFTER showing (1) and (2).** Never execute from a generic pre-preview phrase (such as *"Go ahead"* or *"yes"*) given before the environment, risk/duration/scope statement, and business reason are on screen, and never execute immediately upon receiving the reason without a final post-preview confirmation.
 4. **Do NOT silently fall back.** If `pac admin assign-user` fails, surface the failure first, then offer `self-elevate` with this protocol — never chain them automatically.
 
 **Flow**: Always try `pac admin assign-user` first. `admin self-elevate` is the documented fallback, gated by the protocol above.
@@ -144,6 +200,7 @@ Before running `pac admin self-elevate`, the agent MUST:
 
 ## Safety Rules
 
-- **Always confirm** before assigning System Administrator role
-- Show the list of target environments before batch operations
-- Self-elevation is logged and auditable — warn the user
+- **Prefer least privilege:** whenever `System Administrator` is requested, warn about its broad environment-wide scope and offer a narrower role (such as `System Customizer` or `Basic User`) when appropriate
+- **Verify before previewing:** confirm the target environment, user/UPN (or app ID shape), and role existence before presenting an executable command
+- **Always confirm** before assigning any security role, adding a user/application user, or running batch operations across environments
+- **Self-elevation is logged and auditable** (Microsoft Purview) — state environment, scope/duration, and reason, and require a fresh post-preview confirmation

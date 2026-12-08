@@ -92,10 +92,11 @@ pac auth list   # PAC profiles are still useful for env discovery / pac org list
 **If `dataverse auth who` shows a profile and its environment matches the user's target:**
 - Reuse it. Set `DATAVERSE_URL` and `TENANT_ID` from the profile.
 
-**If no DV CLI profile exists (or it points at the wrong environment):**
-- Ask: "Do you want to connect to an existing environment or create a new one?"
+**Discovering without a URL:** run `pac org list` / `pac admin list` (or query Global Discovery `https://globaldisco.crm.dynamics.com/api/discovery/v2.0/Instances`), present choices for user selection, and never invent a URL. If no DV CLI profile matches, ask whether to connect to an existing environment or create a new one.
 
-**Before selecting, check for tenant/region mismatch.** If the target URL uses a different region than the authenticated account's environments, create a new profile for the correct tenant rather than reuse the old one:
+**Switching environments safely (verify BEFORE editing `.env`):** authenticate/select the target profile and verify URL + tenant via `dataverse org who` / `pac org who` / `WhoAmI` **before** overwriting `DATAVERSE_URL` or `TENANT_ID` in `.env`, so a failed switch leaves `.env` untouched. For wrong-URL, missing-permissions, and tenant-mismatch recovery, see [`references/environment-switching.md`](references/environment-switching.md).
+
+**Check for tenant/region mismatch:** if the target URL is in another tenant/region, create a new profile rather than reusing the old one:
 
 ```
 dataverse auth create --environment <url>          # interactive (WAM broker on Windows → no browser tab)
@@ -199,7 +200,7 @@ if missing:
         f.write("\n" + "\n".join(missing) + "\n")
 ```
 
-**Skip condition:** `.env` already exists with all required values.
+**Skip condition:** `.env` already exists with all required values. **Secret hygiene:** never dump raw `.env` values (`cat .env`) to stdout — check key names only or mask values.
 
 ---
 
@@ -302,27 +303,13 @@ This proves end-to-end wiring: auth, tenant consent, environment allowlist, and 
 Only when **both** checks pass is the setup verified.
 
 **Interpreting failures:**
+- Check 1 fails (not ✓ Connected): server cannot start — re-run Step 6 and verify `npx`/Node.js and MCP config.
+- Check 1 passes, Check 2 fails: server starts but cannot read Dataverse — diagnose with `--validate`:
 
-- If Check 1 fails (server not ✓ Connected): the MCP server itself cannot start. Re-run Step 6 and check that `npx`/Node.js are installed and the MCP registration succeeded.
-- If Check 1 passes but Check 2 fails (server starts but `describe`/`search` errors): the server can speak MCP but cannot reach or read Dataverse. Run `--validate` below to diagnose.
-
-**Diagnostic — `--validate` (for failure investigation only):**
 ```
 npx @microsoft/dataverse mcp {DATAVERSE_URL} --validate
 ```
-This exercises two Dataverse MCP endpoints with a fresh authentication handshake and reports detailed errors (auth, allowlist, consent, endpoint reachability):
-
-- **GA / Production endpoint** — `{DATAVERSE_URL}/api/mcp`. This is the one the plugin actually uses at runtime.
-- **Preview endpoint** — `{DATAVERSE_URL}/api/mcp_preview`. Opt-in per environment; not used by the plugin.
-
-**Do not use `--validate` as a success gate on first-time setup.** On a freshly configured workspace, the token cache hasn't warmed up, so `--validate` can fail with `MsalClientException` or `403` while MCP is actually working fine on subsequent real calls. Reserve `--validate` for diagnosing a confirmed failure in Check 1 or Check 2.
-
-**How to read `--validate` output:**
-
-- **Look at the GA / Production endpoint (`/api/mcp`) result first.** If this passes, MCP will work for normal plugin usage regardless of what the Preview endpoint reports.
-- **A `403 Forbidden` on the Preview endpoint (`/api/mcp_preview`) is expected for most environments.** Preview is opt-in per environment; if your environment hasn't enabled it, the Preview check will always fail. This does not indicate a broken setup.
-- **Ignore the overall exit code and the `⚠ Partial success` warning in this case.** The validator returns exit code `1` (failure) unless BOTH `/api/mcp` and `/api/mcp_preview` pass. Because most environments don't enable the Preview endpoint, `--validate` will exit `1` even when MCP is fully functional via the GA endpoint. Focus on per-endpoint results, not the aggregate status.
-- **If the GA endpoint (`/api/mcp`) fails:** that's the real signal to investigate — auth, tenant consent, environment allowlist, or endpoint reachability.
+**Do not use `--validate` as a first-time setup gate** (a cold cache can report `MsalClientException`/`403` while real calls succeed). Focus on the **GA endpoint (`/api/mcp`)**; a `403 Forbidden` on the opt-in **Preview endpoint (`/api/mcp_preview`)** is normal and causes exit code `1` / `⚠ Partial success` even when GA MCP works. Investigate auth, consent, allowlist, or reachability only when `/api/mcp` fails.
 
 ### MCP Server Capabilities
 

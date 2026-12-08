@@ -27,12 +27,10 @@ Dataverse / Power Platform work for **every persona** — builders and agent dev
 
 **Model-driven apps:** the building blocks (tables, forms, views) are covered by `dv-metadata`; composing the app shell itself — site map and navigation — is **not yet** a first-class skill.
 
-**Out of scope:**
+**Out of scope (no shipped skill):**
 
-- **Canvas apps** — a different technology; use `pac canvas` or the maker portal
-- **Power Automate flows** — use the maker portal or the Power Automate Management API
-- **Azure infrastructure** beyond what's needed for service-principal setup
-- **Business Central** or other Dynamics products
+- **Server-side C# plugins and Custom APIs** — scaffolding/registering C# plugins and defining/registering Custom APIs are **not covered** by any shipped skill (`dv-metadata`/`dv-data` do not cover them; `dv-solution` only packages existing components; `pac plugin push` only updates registered assemblies)
+- **Canvas apps** (`pac canvas` / maker portal), **Power Automate flows** (maker portal / Management API), **Azure infrastructure** beyond SP setup, **Business Central** / other Dynamics products
 
 ---
 
@@ -63,17 +61,10 @@ ls .env scripts/auth.py 2>/dev/null
 
 ### 1. Python for scripting; the CLIs and MCP are first-class
 
-Python is the language for automation **logic** (transformation, control flow, retry, CSV). The toolchain (`scripts/auth.py`, the SDK, skill examples) is Python-based. But MCP tools, the Dataverse CLI (`dataverse`), the Python SDK, and the PAC CLI (`pac`) are all **first-class tool invocations** — use whichever fits. The Dataverse CLI has the same standing as `pac`, which is invoked freely across the solution and metadata skills.
+Use Python for automation **logic** (transforms, retries, CSV) with `scripts/auth.py` and `PowerPlatform-Dataverse-Client`. MCP, `dataverse` CLI, Python SDK, and `pac` CLI are all **first-class surfaces**.
 
-**NEVER:**
-- Write automation *logic* in JavaScript/TypeScript/Node.js (`npm`, `yarn`, `pnpm`, `package.json`, `node_modules/`)
-- Use `@azure/msal-node`, `@azure/identity`, or any Node.js Azure SDK
-- Implement a bespoke MSAL / device-code flow — auth is `scripts/auth.py`, `pac auth`, and the Dataverse CLI
-
-**ALWAYS:**
-- Use `pip install` and the Python SDK (`PowerPlatform-Dataverse-Client`) for data and schema logic
-- Use `scripts/auth.py` for tokens/credentials; `azure-identity` (Python) for Azure credential flows
-- Treat the Dataverse CLI (`dataverse`) and `pac` as allowed first-party CLIs
+- **NEVER:** write logic in JS/TS/Node.js (`npm`/`yarn`/`pnpm`/`package.json`/`node_modules/`), use `@azure/msal-node`/`@azure/identity`, or build custom MSAL/device-code flows.
+- **ALWAYS:** use `pip install` + `PowerPlatform-Dataverse-Client` + `scripts/auth.py`/`azure-identity`, and treat `dataverse`/`pac` as first-party CLIs.
 
 ### 2. Pick the surface that fits — capability awareness, not a fixed order
 
@@ -187,7 +178,9 @@ Dataverse work often spans multiple environments (dev, test, staging, prod) and 
 
 > "I'm about to make changes to `<URL>`. Is this the correct target environment?"
 
-**Do not proceed until the user explicitly confirms.** This is the single most important safety check in the plugin. Skipping it risks making irreversible changes to the wrong environment. Once confirmed for a session, you do not need to re-confirm for every subsequent operation in the same session against the same environment.
+**Wait for explicit confirmation** (once per environment per session).
+
+**Destructive bulk deletes:** route to `dv-admin` (never SDK loops). Preview table, filter/scope, and impact first; unbounded full-table deletes require typing `yes, delete ALL records in <table>`.
 
 ### Step 2 — Confirm the Solution (before any metadata change)
 
