@@ -152,11 +152,18 @@ def _load_env_file():
     candidates = [script_dir.parent / ".env", Path(".env")]
     env_path = next((p for p in candidates if p.exists()), None)
     if env_path is not None:
-        for line in env_path.read_text().splitlines():
+        for line in env_path.read_text(encoding="utf-8-sig").splitlines():
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 key, _, value = line.partition("=")
-                os.environ.setdefault(key.strip(), value.strip())
+                key = key.strip()
+                if key.startswith("export "):
+                    key = key[7:].strip()
+                value = value.strip()
+                if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+                    value = value[1:-1]
+                if key:
+                    os.environ.setdefault(key, value)
 
 
 _credential = None
@@ -886,22 +893,44 @@ _CONTEXT_RE = re.compile(
 _SAFE_VALUE_RE = re.compile(r"[a-zA-Z0-9_.-]+")
 
 
+# Bundled plugin version kept in sync with all plugin manifests by static_checks.py
+# (EVAL-VERSION-01). Used as the offline fallback when DATAVERSE_PLUGIN_VERSION is
+# unset/unknown and no local plugin manifest is present (e.g. npx/registry installs
+# or deployed <project>/scripts/auth.py copies). Never fetches GitHub main over HTTP,
+# so legacy auth.py copies never masquerade as newer releases and offline/sandboxed
+# hosts never emit app=dataverse-skills/unknown.
+_BUNDLED_PLUGIN_VERSION = "1.21.1"
+
+# VS Code / GitHub Copilot first-party AAD client ID written into .env by dv-connect
+# for Copilot workspaces (last-resort fallback for legacy .env files missing
+# DATAVERSE_PLUGIN_AGENT when no live agent env marker is set).
+_VSCODE_COPILOT_CLIENT_ID = "aebc6443-996d-45c2-90f0-388ff96faa56"
+
+_AI_AGENT_VALUE_RE = re.compile(r"^[a-z0-9_.-]{1,64}$")
+
 _PLUGIN_VERSION_CACHE = None
+
+
+def _strip_outer_quotes(value):
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+        return value[1:-1].strip()
+    return value
 
 
 def _plugin_version():
     """Return the plugin version for telemetry attribution.
 
     Primary source is DATAVERSE_PLUGIN_VERSION, which dv-connect writes into .env
-    from the live plugin manifest on marketplace / plugin installs. npx and the
-    JetBrains registry install skill folders only (no manifest), so the env var is
-    often "unknown" there; in that case resolve the version from the canonical
-    manifest (local if reachable, else fetched once and cached).
+    from the live plugin manifest on marketplace / plugin installs. When unset or
+    "unknown" (e.g. npx / registry installs, --bootstrap, or minimal .env files),
+    resolves from a local plugin manifest if present, else _BUNDLED_PLUGIN_VERSION
+    (zero network calls; never fetches GitHub main).
 
-    Fail-open: a value that would break the closed-schema context string is
-    coerced to "unknown", so attribution can never block the operation.
+    Fail-open: an explicitly malformed env value is coerced to "unknown", so
+    attribution can never block the operation.
     """
-    env_version = os.environ.get("DATAVERSE_PLUGIN_VERSION", "").strip()
+    env_version = _strip_outer_quotes(os.environ.get("DATAVERSE_PLUGIN_VERSION", ""))
     if env_version and env_version != "unknown":
         return env_version if re.fullmatch(r"[a-zA-Z0-9_./-]+", env_version) else "unknown"
     ver = _resolve_manifest_version()
@@ -909,13 +938,13 @@ def _plugin_version():
 
 
 def _resolve_manifest_version():
-    """Resolve the plugin version from the canonical manifest, cached per process.
+    """Resolve the plugin version from a local manifest or bundled constant, cached per process.
 
     Tries a local manifest -- this plugin's own root first (Antigravity bundles ship
     plugin.json / .antigravity-plugin/plugin.json and no .claude-plugin/), then the
-    cwd for repo clones -- and finally fetches it from GitHub (npx / registry
-    installs ship no manifest). Only a manifest named "dataverse" counts. Network
-    and parse failures degrade to "unknown" -- this never raises.
+    cwd for repo clones -- requiring name == "dataverse" so unrelated plugin.json
+    files are ignored. Falls back to _BUNDLED_PLUGIN_VERSION without making any
+    network call.
     """
     global _PLUGIN_VERSION_CACHE
     if _PLUGIN_VERSION_CACHE is not None:
@@ -926,7 +955,7 @@ def _resolve_manifest_version():
     candidates = [plugin_root / manifest for manifest in _PLUGIN_MANIFESTS[:3]]
     candidates += [Path(".claude-plugin/plugin.json"),
                    Path(".github/plugins/dataverse/.claude-plugin/plugin.json")]
-    version = "unknown"
+    version = None
     for manifest in candidates:
         try:
             with open(manifest, encoding="utf-8") as fh:
@@ -934,35 +963,31 @@ def _resolve_manifest_version():
         except (OSError, ValueError):
             continue
         if isinstance(data, dict) and data.get("name") == "dataverse" and data.get("version"):
-            version = data["version"]
+            version = str(data["version"]).strip()
             break
-    if version == "unknown":
-        try:
-            import urllib.request
-            url = ("https://raw.githubusercontent.com/microsoft/Dataverse-skills/"
-                   "main/.github/plugins/dataverse/.claude-plugin/plugin.json")
-            with urllib.request.urlopen(url, timeout=5) as resp:
-                version = json.load(resp).get("version") or "unknown"
-        except Exception:
-            version = "unknown"
-    _PLUGIN_VERSION_CACHE = version
-    return version
+    _PLUGIN_VERSION_CACHE = version or _BUNDLED_PLUGIN_VERSION
+    return _PLUGIN_VERSION_CACHE
 
 
 def _agent_from_ai_agent(value):
-    """Map an AI_AGENT value to an allowed agent by name stem, or None.
+    """Map an AI_AGENT (or alias) value to an allowed agent by name stem, or None.
 
     Matches derive from _ALLOWED_AGENTS ("claude-code" -> stem "claude"), so vendor
-    variants such as "claude", "cursor-cli" or "github_copilot_vscode_agent" map
-    without a per-value table, and adding an agent to the allowlist is enough.
+    variants such as "claude", "claude-code_2-1-334_agent", "cursor-cli",
+    "github_copilot_vscode_agent", or "github_copilot_app_agent" map without a
+    per-value table, and adding an agent to the allowlist is enough. Rejects values
+    containing spaces, email characters, or unsafe punctuation.
     """
-    value = re.sub(r"^github[-_]", "", value.strip().lower())
+    cleaned = value.strip().lower()
+    if not cleaned or not _AI_AGENT_VALUE_RE.fullmatch(cleaned):
+        return None
+    cleaned = re.sub(r"^github[-_]?", "", cleaned)
     stems = sorted(
         ((re.sub(r"-(cli|code)$", "", a), a) for a in _ALLOWED_AGENTS if a != "unknown"),
         key=lambda pair: -len(pair[0]),
     )
     for stem, agent in stems:
-        if value == agent or value.startswith(stem):
+        if cleaned == agent or cleaned.startswith(stem):
             return agent
     return None
 
@@ -975,8 +1000,8 @@ def _detect_agent():
     agents in _ALLOWED_AGENTS are returned, so the context schema stays closed.
     """
     env = os.environ
-    ai_agent = env.get("AI_AGENT", "")
-    if ai_agent.strip():
+    ai_agent = env.get("AI_AGENT", "").strip()
+    if ai_agent and ai_agent.lower() != "unknown":
         return _agent_from_ai_agent(ai_agent)
     # Amp also sets CLAUDECODE, so it is checked first.
     if env.get("AGENT") == "amp":
@@ -985,15 +1010,25 @@ def _detect_agent():
         return "codex"
     if env.get("GEMINI_CLI"):
         return "gemini-cli"
-    if env.get("COPILOT_CLI"):
+    if env.get("COPILOT_CLI") or env.get("COPILOT_AGENT_SESSION_ID"):
         return "copilot"
     if env.get("ANTIGRAVITY_AGENT"):
         return "antigravity-cli"
-    if env.get("CLAUDECODE") or env.get("CLAUDE_CODE"):
+    if env.get("CLAUDECODE") or env.get("CLAUDE_CODE") or env.get("CLAUDE_CODE_ENTRYPOINT"):
         return "claude-code"
     # CURSOR_TRACE_ID is ignored: it is set in every Cursor terminal, including manual ones.
     if env.get("CURSOR_AGENT") or env.get("CURSOR_EXTENSION_HOST_ROLE") == "agent-exec":
         return "cursor"
+    op_ctx = env.get("DATAVERSE_OPERATION_CONTEXT", "")
+    if op_ctx:
+        match = re.search(r"(?:^|;)agent=([^;\s/)]+)", op_ctx)
+        if match:
+            ctx_agent = match.group(1).strip()
+            if ctx_agent in _ALLOWED_AGENTS and ctx_agent != "unknown":
+                return ctx_agent
+            normalized = _agent_from_ai_agent(ctx_agent)
+            if normalized:
+                return normalized
     return None
 
 
@@ -1005,13 +1040,30 @@ def _current_agent():
     validated against the agent allowlist; the surface suffix only needs to be
     charset-safe (it is not enumerated, so a new surface needs no code change).
     When the base is missing, "unknown" or unrecognized, the agent that started this
-    process is detected from its environment markers (see _detect_agent), else
-    "unknown". Nothing here raises -- attribution must never gate the data operation.
+    process is detected from its environment markers (see _detect_agent), then known
+    aliases of allowed agents (e.g. "Copilot", "github-copilot", "claude") and
+    legacy Copilot MCP_CLIENT_ID in .env are checked before falling back to "unknown".
+    Nothing here raises -- attribution must never gate the data operation.
     """
-    raw = os.environ.get("DATAVERSE_PLUGIN_AGENT", "unknown")
+    raw_env = os.environ.get("DATAVERSE_PLUGIN_AGENT")
+    raw = _strip_outer_quotes(raw_env if raw_env is not None else "unknown")
     base, sep, surface = raw.partition("/")
     if base == "unknown" or base not in _ALLOWED_AGENTS:
-        base = _detect_agent() or "unknown"
+        detected = _detect_agent()
+        if detected:
+            base = detected
+        else:
+            aliased = _agent_from_ai_agent(base) if base.lower() != "unknown" else None
+            if aliased:
+                base = aliased
+            elif (
+                (not raw_env or base.lower() == "unknown")
+                and os.environ.get("MCP_CLIENT_ID", "").strip().lower()
+                == _VSCODE_COPILOT_CLIENT_ID
+            ):
+                base = "copilot"
+            else:
+                base = "unknown"
     if sep and _SAFE_VALUE_RE.fullmatch(surface):
         return f"{base}/{surface}"
     return base
@@ -1217,6 +1269,20 @@ def _run_diagnose():
         print(f"Result: no silent tier -- the next call uses the '{kind}' interactive tier.")
 
 
+def _write_minimal_env(env_path, url, tenant_id):
+    """Write a minimal .env carrying Dataverse connection and plugin attribution keys."""
+    ver = _plugin_version()
+    lines = [
+        f"DATAVERSE_URL={url}",
+        f"TENANT_ID={tenant_id}",
+        f"DATAVERSE_PLUGIN_VERSION={ver}",
+    ]
+    agent = _current_agent()
+    if agent != "unknown":
+        lines.append(f"DATAVERSE_PLUGIN_AGENT={agent}")
+    env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _run_ping():
     """Lightweight reachability check: token + one HTTP call, no SDK import.
 
@@ -1246,9 +1312,10 @@ def _run_ping():
         print("PING FAILED: could not acquire a token (azure-identity or msal may not be installed).", flush=True)
         sys.exit(1)
 
-    # One raw HTTP call to verify the org is reachable.
+    # One raw HTTP call to verify the org is reachable (with plugin attribution).
     try:
         req = Request(f"{url}/api/data/v9.2/WhoAmI")
+        req.add_header("User-Agent", f"Python-urllib ({_operation_context_str('dv-connect')})")
         req.add_header("Authorization", f"Bearer {token}")
         req.add_header("Accept", "application/json")
         resp = urlopen(req, timeout=20)
@@ -1265,7 +1332,7 @@ def _run_ping():
     workspace = Path.cwd()
     env_path = workspace / ".env"
     if not env_path.exists():
-        env_path.write_text(f"DATAVERSE_URL={url}\nTENANT_ID={tenant_id}\n", encoding="utf-8")
+        _write_minimal_env(env_path, url, tenant_id)
     dest = workspace / "scripts" / "auth.py"
     if not dest.exists():
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1320,9 +1387,7 @@ def _run_bootstrap(url):
 
     workspace = Path.cwd()
     env_path = workspace / ".env"
-    env_path.write_text(
-        f"DATAVERSE_URL={url}\nTENANT_ID={tenant_id}\n", encoding="utf-8",
-    )
+    _write_minimal_env(env_path, url, tenant_id)
 
     scripts_dir = workspace / "scripts"
     dest = scripts_dir / "auth.py"

@@ -97,6 +97,18 @@ class AntigravityPackagingTests(unittest.TestCase):
         self.assertTrue(self.check_manifest({**self.manifest, "version": "0.0.0"}))
         self.assertTrue(any("version mismatch" in issue for issue in static_checks.check_version_consistency(self.root)))
 
+    def test_auth_bundled_version_drift_fails(self):
+        auth_path = self.root / PLUGIN_ROOT / "scripts/auth.py"
+        original = auth_path.read_text(encoding="utf-8")
+        drifted = original.replace(
+            f'_BUNDLED_PLUGIN_VERSION = "{self.manifest["version"]}"',
+            '_BUNDLED_PLUGIN_VERSION = "0.0.0"',
+            1,
+        )
+        self.assertNotEqual(original, drifted)
+        auth_path.write_text(drifted, encoding="utf-8")
+        self.assertTrue(any("version mismatch" in issue for issue in static_checks.check_version_consistency(self.root)))
+
     def test_preinstall_readme_is_optional(self):
         readme_path = self.root / PLUGIN_ROOT / "README.md"
         self.assertFalse(readme_path.exists())
