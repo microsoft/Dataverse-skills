@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@microsoft/dataverse@1.0.95",
+        "@microsoft/dataverse@1.0.100",
         "mcp",
         "${DATAVERSE_URL}"
       ],
