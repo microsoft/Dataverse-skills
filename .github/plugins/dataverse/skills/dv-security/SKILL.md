@@ -5,7 +5,7 @@ description: Security-role assignment, user access, application users, business 
 
 # Skill: Security — Role Assignment and Self-Elevation
 
-**This skill uses first-party CLIs — PAC CLI for role changes, Dataverse CLI to verify.** Do NOT write Python scripts for role **changes** (grants, user provisioning, or self-elevation). For **read-only** user/role discovery or post-assignment verification when `pac` or `dataverse` CLI is unavailable (or on headless hosts), use the Python SDK (`scripts/auth.py` `get_client("dv-security")`) — see [Read-Only Role Discovery and Verification (SDK Fallback)](#read-only-role-discovery-and-verification-sdk-fallback).
+**Default surfaces on capable hosts: PAC CLI for role changes, Dataverse CLI to verify.** Do not script role changes in Python when PAC CLI is available. On **headless / no-PAC hosts**, the Python SDK (`scripts/auth.py` `get_client("dv-security")`) handles read-only discovery/verification and supported role, application-user, and business-unit record operations under the **same verify, least-privilege, preview, and explicit-confirmation gates** — see [SDK Fallback (Discovery, Verification, and Headless Hosts)](#sdk-fallback-discovery-verification-and-headless-hosts) and `dv-connect/references/headless-hosts.md`. **Self-elevation is strictly PAC CLI or Power Platform Admin Center only — never via SDK.**
 
 ## Preview Before Running
 
@@ -77,7 +77,7 @@ pac admin assign-user --user <app-id-guid> --role "Basic User" --environment <ur
 Before running (or when the user asks to prepare a plan without executing):
 1. Validate the UPN format (or application ID GUID format) and confirm the target environment URL.
 2. Verify the target security role (e.g., `Basic User`) exists in the environment via read-only lookup.
-3. Preview the exact environment, user/application identity, resolved role name, least-privilege impact, planned `pac admin assign-user` command, and post-assignment verification query, then wait for explicit confirmation before executing.
+3. Preview the exact environment, user/application identity, resolved role name, least-privilege impact, post-assignment verification plan, and (when commands are requested or for plan-only previews) the exact `pac admin assign-user` command, then wait for explicit confirmation before executing.
 4. Never claim a user or application user exists or that a role was assigned when execution was skipped.
 
 ---
@@ -106,9 +106,9 @@ If the first query returns no row, the sign-in identity may live on `domainname`
 
 If the target role is absent, the assignment did not take — re-run, read the output, or fall back to self-elevate.
 
-### Read-Only Role Discovery and Verification (SDK Fallback)
+### SDK Fallback (Discovery, Verification, and Headless Hosts)
 
-When `pac` or `dataverse` CLI is unavailable (or on headless hosts), use the Python SDK (`get_client("dv-security")`) for **read-only** user lookup, role existence checks, and post-assignment verification (never for mutating role assignments):
+When `pac` or `dataverse` CLI is unavailable (or on headless hosts), use the Python SDK (`get_client("dv-security")`) for read-only user lookup, role existence checks, and post-assignment verification. On headless / no-PAC hosts, SDK record operations for role, application-user, or business-unit changes are also permitted (see `dv-connect/references/headless-hosts.md`) provided they pass the **exact same verify -> least-privilege -> preview -> explicit-confirmation gates**; **self-elevation remains strictly PAC CLI or Power Platform Admin Center only (never SDK)**:
 
 ```python
 import os, sys
@@ -119,9 +119,10 @@ client = get_client("dv-security")
 
 # Resolve a user by internalemailaddress, falling back to domainname (AAD UPN)
 upn = "user@contoso.com"
+upn_escaped = upn.replace("'", "''")
 users = list(client.records.list(
     "systemuser",
-    filter=f"internalemailaddress eq '{upn}' or domainname eq '{upn}'",
+    filter=f"internalemailaddress eq '{upn_escaped}' or domainname eq '{upn_escaped}'",
     select=["systemuserid", "fullname", "internalemailaddress", "domainname", "isdisabled"],
     expand=["systemuserroles_association($select=name)"],
     top=5,
@@ -187,7 +188,7 @@ pac admin self-elevate --environment https://myorg.crm.dynamics.com
 Before running `pac admin self-elevate`, the agent MUST:
 
 1. **State the risk, scope, and duration explicitly.** Include this wording (or equivalent) in the pre-run summary:
-   > "This grants YOU broad **System Administrator** privileges on `<env>` (duration and scope governed by the environment's elevation policy). The action is logged to Microsoft Purview with your identity and timestamp."
+   > "This grants YOU broad **System Administrator** privileges on `<env>`. The role stays assigned until explicitly removed (or until your Entra Privileged Identity Management activation expires, if activated via PIM). The action is logged to Microsoft Purview with your identity and timestamp."
 2. **Capture a concrete business reason.** Ask for a specific reason — ticket ID, incident number, or a concrete note such as `"dev sandbox troubleshooting — no ticket"`. Echo the target environment, scope/duration, and reason back in the pre-run summary so the user sees what will be recorded.
 3. **Require a fresh, explicit confirmation AFTER showing (1) and (2).** Never execute from a generic pre-preview phrase (such as *"Go ahead"* or *"yes"*) given before the environment, risk/duration/scope statement, and business reason are on screen, and never execute immediately upon receiving the reason without a final post-preview confirmation.
 4. **Do NOT silently fall back.** If `pac admin assign-user` fails, surface the failure first, then offer `self-elevate` with this protocol — never chain them automatically.

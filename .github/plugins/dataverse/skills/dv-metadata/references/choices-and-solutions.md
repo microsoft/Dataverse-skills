@@ -2,21 +2,49 @@
 
 ## Local Choice (`IntEnum`) Display Labels
 
-When you pass a Python `IntEnum` to `client.tables.create(...)` or `client.tables.add_columns(...)`, the SDK uses the **enum member names verbatim** as the option display labels (for example, `NEEDS_REPAIR = 100000001` creates the label `"NEEDS_REPAIR"`, not `"Needs Repair"`).
+When you pass a plain Python `IntEnum` to `client.tables.create(...)` or `client.tables.add_columns(...)`, the SDK uses the enum member names verbatim as option display labels (for example, `IN_REVIEW = 100000001` produces `"IN_REVIEW"` rather than `"In Review"`).
 
-If the user requires mixed-case, spaced, or punctuated option labels (e.g., `"Active"`, `"Needs Repair"`, `"Retired"`):
+### Set exact labels at creation time (`__labels__`, preferred)
 
-1. **Update labels after creation** with the unbound `UpdateOptionValue` action via `dataverse api request`:
-   ```bash
-   dataverse api request --target dataverse --method POST \
-     --path "/api/data/v9.2/UpdateOptionValue" \
-     --body '{"EntityLogicalName":"new_asset","AttributeLogicalName":"new_status","Value":100000001,"Label":{"@odata.type":"Microsoft.Dynamics.CRM.Label","LocalizedLabels":[{"@odata.type":"Microsoft.Dynamics.CRM.LocalizedLabel","Label":"Needs Repair","LanguageCode":1033}]},"MergeLabels":true}' \
-     --environment <DATAVERSE_URL> \
-     --context "app=dataverse-skills/<ver>;skill=dv-metadata;agent=<agent>"
-   ```
-2. **Or create the column with `PicklistAttributeMetadata`** containing explicit `LocalizedLabels` via `dataverse api request` (include the `MSCRM.SolutionUniqueName:<SolutionName>` header so the column is added to the solution in the same call).
+In `PowerPlatform-Dataverse-Client >= 1.2.0`, attach a `__labels__` mapping (`{lcid: {member_name: display_label}}`) to the `IntEnum` class so Dataverse creates the exact mixed-case or multi-word labels in one call:
 
-Always publish (`PublishXml`) or verify via `client.tables.get_column(table, col, typed=True)` so the final option labels match the user's requested wording.
+```python
+import os, sys
+from enum import IntEnum
+sys.path.insert(0, os.path.join(os.getcwd(), "scripts"))
+from auth import get_client
+
+client = get_client("dv-metadata")
+
+class BudgetStatus(IntEnum):
+    DRAFT = 100000000
+    IN_REVIEW = 100000001
+    APPROVED = 100000002
+
+    __labels__ = {
+        1033: {
+            "DRAFT": "Draft",
+            "IN_REVIEW": "In Review",
+            "APPROVED": "Approved",
+        }
+    }
+
+client.tables.add_columns("new_ProjectBudget", {"new_Status": BudgetStatus})
+```
+
+### Relabeling an existing choice column (`UpdateOptionValue`)
+
+Use the unbound `UpdateOptionValue` action only when relabeling options on an **already-existing** choice column:
+
+```bash
+dataverse api request --target dataverse --method POST \
+  --path "/api/data/v9.2/UpdateOptionValue" \
+  --body '{"EntityLogicalName":"new_projectbudget","AttributeLogicalName":"new_status","Value":100000001,"Label":{"@odata.type":"Microsoft.Dynamics.CRM.Label","LocalizedLabels":[{"@odata.type":"Microsoft.Dynamics.CRM.LocalizedLabel","Label":"In Review","LanguageCode":1033}]},"MergeLabels":true}' \
+  --environment <DATAVERSE_URL> \
+  --context "app=dataverse-skills/<ver>;skill=dv-metadata;agent=<agent>"
+```
+
+After relabeling with `UpdateOptionValue`, publish (`PublishXml`), then verify via `client.tables.get_column("new_projectbudget", "new_status", typed=True)` so the final option labels match the requested wording.
 
 ---
 

@@ -29,7 +29,7 @@ Dataverse / Power Platform work for **every persona** — builders and agent dev
 
 **Out of scope (no shipped skill):**
 
-- **Server-side C# plugins and Custom APIs** — scaffolding/registering C# plugins and defining/registering Custom APIs are **not covered** by any shipped skill (`dv-metadata`/`dv-data` do not cover them; `dv-solution` only packages existing components; `pac plugin push` only updates registered assemblies)
+- **Authoring/registering C# plugins and Custom APIs** — scaffolding/registering C# plugin assemblies and defining/registering new Custom APIs are **not covered** by any shipped skill (`dv-data` covers *invoking* existing Custom APIs via `dataverse api invoke`, `erp-xpp` covers F&O X++ `ICustomAPI`, `dv-solution` packages existing components, and `pac plugin push` updates registered assemblies)
 - **Canvas apps** (`pac canvas` / maker portal), **Power Automate flows** (maker portal / Management API), **Azure infrastructure** beyond SP setup, **Business Central** / other Dynamics products
 
 ---
@@ -178,7 +178,7 @@ Dataverse work often spans multiple environments (dev, test, staging, prod) and 
 
 > "I'm about to make changes to `<URL>`. Is this the correct target environment?"
 
-**Wait for explicit confirmation** (once per environment per session).
+**Do not proceed until the user explicitly confirms** (once per environment per session).
 
 **Destructive bulk deletes:** route to `dv-admin` (never SDK loops). Preview table, filter/scope, and impact first; unbounded full-table deletes require typing `yes, delete ALL records in <table>`.
 
