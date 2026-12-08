@@ -92,9 +92,20 @@ Store this path for use in steps 2 and 5.
 
 **If TOOL_TYPE is `antigravity`:**
 
-Antigravity CLI manages MCP servers at user scope through `agy mcp`. Do not
-write `.agents/mcp_config.json`; Antigravity CLI 1.2.10 does not discover that
-file. The CLI persists registrations in `~/.gemini/config/mcp_config.json`.
+Prefer the **plugin-scoped** server. The installed plugin ships
+`mcp_config.json` with a `dataverse` server (runtime name
+`dataverse_dataverse`) that runs the pinned `@microsoft/dataverse` package
+against the `DATAVERSE_URL` plugin variable. It is removed with the plugin and
+leaves nothing in the user's global configuration. Because that variable is
+required, Antigravity installs the plugin **disabled** until the user fills it
+in; store `ANTIGRAVITY_SCOPE=plugin`.
+
+Use `ANTIGRAVITY_SCOPE=user` only for a skills-only install or a user-requested
+Preview endpoint or additional environment. A disabled or unconfigured
+plugin is not a reason to switch to user scope.
+That path uses `agy mcp`, which persists registrations in
+`~/.gemini/config/mcp_config.json`. Do not write `.agents/mcp_config.json`;
+Antigravity CLI 1.2.10 does not discover that file.
 
 **If TOOL_TYPE is `gemini`:**
 
@@ -152,8 +163,14 @@ If the environment URL from `.env` is already in `CONFIGURED_URLS`, the MCP serv
 
 **If TOOL_TYPE is `antigravity`:**
 
-Run `agy mcp list`. If a `dataverse-{orgname}` entry already uses the selected
-environment URL, do not add a duplicate.
+Check the installed plugin and its **Dataverse environment URL** in plugin
+settings (CLI: `agy plugin list --json` for status and `agy mcp list` for server
+configuration). If the enabled `dataverse_dataverse` already points to the
+selected URL and endpoint, skip registration and continue to consent and
+allowlisting as needed. If the plugin is disabled or its URL differs, use
+the plugin setup in step 5, not a second GA registration. Reuse an existing
+manual server targeting the same URL and endpoint, or have the user remove
+that entry before switching to the bundled server.
 
 **If TOOL_TYPE is `gemini`:**
 
@@ -302,14 +319,30 @@ Enter `USER_URL`, restart Gemini, and verify with `gemini mcp list`.
 
 **If TOOL_TYPE is `antigravity`:**
 
-Register through Antigravity's native CLI:
+With `ANTIGRAVITY_SCOPE=plugin` (default), do not run `agy mcp add`. Open
+**Microsoft Dataverse** under **Customizations > Installed** in the Antigravity
+App, in the IDE's installed plugins, or in the CLI's `/plugin` **Installed**
+tab. Enable the plugin and enter `USER_URL` as
+**Dataverse environment URL** (`DATAVERSE_URL`), without a trailing slash.
+The plugin stays disabled until this is set. To change environments, update
+this setting rather than adding a duplicate server. The bundled server is
+GA-only; use the user-scope command below for an explicit Preview request.
+
+With `ANTIGRAVITY_SCOPE=user`, register through Antigravity's native CLI with
+the same pinned package version as the plugin's `mcp_config.json`:
 
 ```
-agy mcp add --env "DATAVERSE_OPERATION_CONTEXT=app=dataverse-skills/{DATAVERSE_PLUGIN_VERSION};skill=mcp-direct;agent=antigravity-cli" dataverse-{orgname} npx -y @microsoft/dataverse@latest mcp {USER_URL}
+agy mcp add --env "DATAVERSE_OPERATION_CONTEXT=app=dataverse-skills/{DATAVERSE_PLUGIN_VERSION};skill=mcp-direct;agent=antigravity-cli" dataverse-{orgname} npx -y @microsoft/dataverse@1.0.100 mcp {USER_URL}
 ```
 
-Append `--preview` only when the user explicitly selected Preview. Restart
-`agy`, confirm registration with `agy mcp list`, then confirm connection in `/mcp`.
+Append `--preview` only when the user explicitly selected Preview. Remove the
+entry with `agy mcp remove dataverse-{orgname}` when it is no longer needed;
+uninstalling the plugin does not remove user-scope registrations.
+
+Before testing either setup path, keep the `dataverse auth create` flow in
+`dv-connect` Step 2 (reuse an existing profile for the selected URL if present).
+This warms the shared MSAL cache. Continue with steps 6 and 7 for tenant
+consent and `dataverse mcp allow`; the plugin setup dialog only sets the URL.
 
 **If TOOL_TYPE is `copilot`:**
 
@@ -602,9 +635,10 @@ bundled server resolves the selected URL and returns data.
 
 **If TOOL_TYPE is `antigravity`:**
 
-Tell the user the server was registered with `agy mcp add`, restart `agy`, open
-`/skills` and `/mcp`, then run a real table-list request. Do not claim success
-until the Dataverse server is connected and that request succeeds.
+Restart Antigravity. In the CLI, use `/skills` and `/mcp`; in the IDE, check
+the MCP list. Confirm the bundled `dataverse_dataverse` server (or
+`dataverse-{orgname}` for a manual registration) is connected and targets the
+selected URL. Do not claim success until a real table-list request succeeds.
 
 **If TOOL_TYPE is `copilot`:**
 
@@ -679,9 +713,9 @@ If something goes wrong, help the user check:
    - Re-run `gemini extensions config dataverse DATAVERSE_URL --scope workspace` when the URL is missing or stale.
    - Restart Gemini and verify `gemini mcp list` before testing a real query.
 - **If TOOL_TYPE is `antigravity`:**
-   - Confirm `/skills` lists the Dataverse skills and `/mcp` lists `dataverse-{orgname}`.
-   - Run `agy mcp list` and confirm its URL matches `.env`.
-   - Restart `agy` after changing the configuration.
+   - Verify the plugin is enabled and its **Dataverse environment URL** matches `.env`.
+   - Restart Antigravity after changing the configuration, then look for `dataverse_dataverse` in `/mcp` or the IDE MCP list.
+   - For a manual registration, use `agy mcp list` to check the URL of `dataverse-{orgname}` instead. Do not add a duplicate server.
 - **If TOOL_TYPE is `copilot`:**
   - For project-scoped configuration, ensure the `.mcp.json` file was created successfully
   - For global configuration, check permissions on the `~/.copilot/` directory
