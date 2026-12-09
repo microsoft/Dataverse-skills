@@ -54,7 +54,11 @@ The plugin is listed in both GitHub Copilot marketplaces: the official [copilot-
 1. Open the Extensions view and search for `@agentPlugins`, or open **Agent Customizations** from the gear menu in the Chat view and select **Plugins**.
 2. Search for **Dataverse** and install `dataverse`.
 
-VS Code includes both marketplaces by default.
+VS Code includes `awesome-copilot` by default. To also browse the official collection, add it to the `chat.plugins.marketplaces` setting. Keep the default entry, because the setting replaces the default list:
+
+```json
+"chat.plugins.marketplaces": ["github/awesome-copilot#marketplace", "github/copilot-plugins"]
+```
 
 **Copilot CLI**
 
