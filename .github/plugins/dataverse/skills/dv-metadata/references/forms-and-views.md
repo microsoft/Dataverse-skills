@@ -89,7 +89,7 @@ Forms and views must be published to take effect. `PublishXml` is an **unbound W
 dataverse api request \
   --target dataverse \
   --method POST \
-  --path /api/data/v9.2/PublishXml \
+  --path "api/data/v9.2/PublishXml" \
   --body-file ./publish.json \
   --environment <DATAVERSE_URL> \
   --context "app=dataverse-skills/<ver>;skill=dv-metadata;agent=<agent>"
@@ -107,7 +107,7 @@ A view is a `savedquery` record. The grid `layoutxml` needs the table's **numeri
 
 ```bash
 dataverse api request --target dataverse --method GET \
-  --path "/api/data/v9.2/EntityDefinitions(LogicalName='new_projectbudget')?%24select=ObjectTypeCode" \
+  --path "api/data/v9.2/EntityDefinitions(LogicalName='new_projectbudget')?%24select=ObjectTypeCode" \
   --environment <DATAVERSE_URL> \
   --context "app=dataverse-skills/<ver>;skill=dv-metadata;agent=<agent>"
 ```

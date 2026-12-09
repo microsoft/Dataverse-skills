@@ -284,7 +284,7 @@ Alternatively, the managed **Dataverse CLI** escape hatch (`dataverse api reques
 
 ```bash
 dataverse api request --target dataverse --method GET \
-  --path "/api/data/v9.2/systemusers?%24filter=internalemailaddress eq '<email>'&%24select=fullname&%24expand=systemuserroles_association(%24select=name)&%24top=1" \
+  --path "api/data/v9.2/systemusers?%24filter=internalemailaddress eq '<email>'&%24select=fullname&%24expand=systemuserroles_association(%24select=name)&%24top=1" \
   --environment <DATAVERSE_URL> \
   --context "app=dataverse-skills/<ver>;skill=dv-solution;agent=<agent>"
 ```

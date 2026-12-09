@@ -13,12 +13,16 @@ description: Bulk reads, multi-page iteration, and analytics over Dataverse data
 
 Pick **MCP, the Dataverse CLI, or the SDK by the shape of the read** — all three handle auth and retry (see the routing table below and the overview's **Tool Capabilities** / Hard Rule 2). MCP fits small, interactive reads; the CLI fits headless one-liners (OData, SQL, count); the SDK fits bulk iteration and analytics. For `$apply` aggregation and N:N `$expand`, prefer `client.query.fetchxml()` (aggregates + link-entity) or the managed `dataverse api` escape hatch; reach for hand-rolled `urllib`/`get_token()` **only** to stay in-process inside a tight Python loop (e.g. paging thousands of rows with client-side processing — see web-api-advanced.md).
 
-### Dataverse CLI gotchas (custom tables + Windows)
+### Dataverse CLI & MCP query gotchas
 
-When you drive the `dataverse` CLI directly (headless reads/CRUD; note the CLI needs .NET + a keyring, so it is blocked on ChatGPT web / Codex cloud — use the SDK there), two empirical traps:
+When you drive the `dataverse` CLI directly (headless reads/CRUD; note the CLI needs .NET + a keyring, so it is blocked on ChatGPT web / Codex cloud — use the SDK there), watch these empirical traps:
 
+- **Omit leading `/` on `dataverse api request --path`.** Always pass a relative path **without** a leading `/` or `https://` — e.g. `--path "api/data/v9.2/accounts?%24top=5"`. On macOS/Linux `.NET` parses a leading `/` as `file://` (`Host=''`), and on Windows Git Bash MSYS2 rewrites `/api/...` to `C:/Program Files/Git/api/...` — both fail with `Absolute URL host '' does not match`. Omitting `/` works on every OS, shell, and CLI version.
+- **No hallucinated CLI verbs.** Use `dataverse data query` (not `data list` or `query`), `dataverse api request --target dataverse --method GET --path "api/data/v9.2/..."` (not `api get` or `request`), and `npm list -g @microsoft/dataverse` or `dataverse --help` (not `dataverse --version`, unsupported on CLI `<=1.0.100`).
 - **Custom-table SQL pluralization.** `dataverse data query` in SQL mode auto-pluralizes the table name, and irregular plurals resolve wrong: `FROM im_category` looks up entity set `im_categorys` and returns a **404** that reads like "table missing." It is not — switch to OData mode with the explicit entity set: `dataverse data query --table im_categories --select im_name`. Discover the real `EntitySetName` from `EntityDefinitions` when unsure; never conclude the table doesn't exist from this 404.
-- **Windows shell quoting.** Wrap the whole `--path` value in double quotes so `cmd.exe`/PowerShell don't treat `&` as a command separator. Keep `&` **literal** — it separates OData query options; encoding it to `%26` merges them and breaks the query. Encode only `$`->`%24` (in PowerShell a bare `$select` is read as a variable). If an unquoted `&` splits the command, the wrapper can exit nonzero *even when the API returned valid JSON* — quoting prevents it. (This is why the `dataverse api request` examples in other skills quote the path, use `%24`, and leave `&` literal.)
+- **Windows shell quoting.** Wrap the whole `--path` value in double quotes so `cmd.exe`/PowerShell don't treat `&` as a command separator. Keep `&` **literal** — it separates OData query options; encoding it to `%26` merges them and breaks the query. Encode only `$`->`%24` (in PowerShell a bare `$select` is read as a variable). If an unquoted `&` splits the command, the wrapper can exit nonzero *even when the API returned valid JSON* — quoting prevents it.
+- **MCP `search_data` vs structured reads.** `search_data` is for keyword search only (requires Dataverse Search enabled); never invent a `scope` name (only pass a scope returned by `describe('scopes/')`, or omit when unscoped). On `Skill not found`, `Search scope not found`, `Tool not found`, or HTTP 400 — or for any structured table/column filter — switch to MCP `read_query`, `dataverse data query`, or SDK `records.list()`.
+- **Avoid `GET /$metadata`.** It returns CSDL XML (`Accept: application/json` fails with **415**, and `dataverse api request -H "Accept: application/xml"` appends instead of replacing on CLI `<=1.0.100`, failing with **400**). Use `dataverse data describe --table <name> --include all --json` or SDK `client.tables.list_columns(table, typed=True)`.
 
 ### Dataverse CLI query examples (copy-paste ready)
 
@@ -37,8 +41,8 @@ dataverse data query --sql "SELECT name, accountid FROM account WHERE name LIKE 
 # Get single record by ID
 dataverse data get --table accounts --id <guid> --json --context "app=dataverse-skills/<ver>;skill=dv-query;agent=<agent>"
 
-# Raw API escape hatch
-dataverse api request --target dataverse --path "/api/data/v9.2/accounts?%24select=name&%24top=5" --context "app=dataverse-skills/<ver>;skill=dv-query;agent=<agent>"
+# Raw API escape hatch (omit leading / on --path)
+dataverse api request --target dataverse --path "api/data/v9.2/accounts?%24select=name&%24top=5" --context "app=dataverse-skills/<ver>;skill=dv-query;agent=<agent>"
 ```
 
 **ERP target is a separate path.** ERP (Finance and Operations), when linked to a Dataverse env, does not go through the Python SDK. See [`references/erp-reads.md`](references/erp-reads.md).

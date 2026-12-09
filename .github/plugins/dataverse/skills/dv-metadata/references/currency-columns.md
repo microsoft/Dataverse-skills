@@ -8,7 +8,7 @@ Create the table and all other columns with the SDK first, then add the currency
 dataverse api request \
   --target dataverse \
   --method POST \
-  --path "/api/data/v9.2/EntityDefinitions(LogicalName='new_projectbudget')/Attributes" \
+  --path "api/data/v9.2/EntityDefinitions(LogicalName='new_projectbudget')/Attributes" \
   --header "MSCRM.SolutionUniqueName:<SolutionUniqueName>" \
   --body-file ./money-column.json \
   --environment <DATAVERSE_URL> \

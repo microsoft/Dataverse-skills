@@ -702,10 +702,10 @@ If something goes wrong, help the user check:
 - They have access to the Dataverse environment
 - The environment URL matches what's shown in the Power Platform Admin Center
 - **Tenant-level admin consent** has been granted for the MCP client app. This is a one-time per-tenant action requiring an Azure AD admin. Without it, authentication succeeds but the app is denied access. Use the admin consent URL from step 6.
-- **Org-level allowed clients** — the MCP client ID has been added to the environment's allowed list. The quickest fix is the CLI command `dataverse mcp allow {MCP_CLIENT_ID}` (Step 7, Method A). To check or fix it via the portal instead:
-  1. Go to [Power Platform Admin Center](https://admin.powerplatform.microsoft.com/) > Environments > your environment > Settings > Product > Features
-  2. Verify **MCP Server** is toggled **On**
-  3. Verify the MCP Client ID appears under **Allowed clients**
+- **Org-level allowed clients (top cause of GA `/api/mcp` 403 Forbidden)** — the MCP client ID (`0c412cc3-0dd6-449b-987f-05b053db9457` for the CLI stdio proxy) has not been added to the environment's allowed list (`ApplicationIdNotPresentInList` / `"The application '...' is not authorized to access MCP"`). The quickest fix is `dataverse mcp allow 0c412cc3-0dd6-449b-987f-05b053db9457` (Step 7, Method A). Do **not** retry failing `/api/mcp` calls in a loop on 403 — check these three causes first:
+  1. **Client not allowlisted:** run `dataverse mcp allow {MCP_CLIENT_ID}` (or add under [Power Platform Admin Center](https://admin.powerplatform.microsoft.com/) > Environments > Settings > Product > Features > **Allowed clients**).
+  2. **MCP server disabled on the environment:** toggle **MCP Server** **On** in the same Features page (`MCP server disabled`).
+  3. **Environment Admin Only mode (`0x8004a113`) or missing security group membership (`UserNotMemberOfEnvironmentSG`):** requires System Administrator / environment security group access; if the user lacks admin rights, switch to the Dataverse CLI (`dataverse data ...`) or Python SDK for the task and surface the admin action needed.
 - **ERP-linked environments** — Dataverse and ERP use separate allowlists and validation calls. Run `dataverse mcp allow 0c412cc3-0dd6-449b-987f-05b053db9457 --erp`, allow up to five minutes for the F&O AOS cache, and validate `{ERP_URL}` independently.
 - If using the Preview endpoint, verify that the Preview MCP endpoint is also enabled in the same Features page
 - **If TOOL_TYPE is `gemini`:**

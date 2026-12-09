@@ -48,7 +48,7 @@ except (ImportError, OSError):
     ) from None
 
 
-ACTION = "/api/data/v9.2/msprov_getfinopssqljitaccessasync"
+ACTION = "api/data/v9.2/msprov_getfinopssqljitaccessasync"
 PROBE = "SET NOCOUNT ON; SELECT DB_NAME(), SUSER_SNAME();"
 
 

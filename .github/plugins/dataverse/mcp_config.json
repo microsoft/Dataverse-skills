@@ -9,7 +9,7 @@
         "${DATAVERSE_URL}"
       ],
       "env": {
-        "DATAVERSE_OPERATION_CONTEXT": "app=dataverse-skills/1.21.1;skill=mcp-direct;agent=antigravity-cli"
+        "DATAVERSE_OPERATION_CONTEXT": "app=dataverse-skills/1.21.2;skill=mcp-direct;agent=antigravity-cli"
       },
       "variables": [
         {
