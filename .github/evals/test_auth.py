@@ -30,6 +30,13 @@ _SCRIPTS = Path(__file__).resolve().parent.parent / "plugins" / "dataverse" / "s
 sys.path.insert(0, str(_SCRIPTS))
 import auth  # noqa: E402  (import after sys.path insert)
 
+# Imported before the per-test azure fakes replace azure.core in sys.modules.
+try:
+    from PowerPlatform.Dataverse.core import config as _sdk_config
+    _SDK_IMPORT_ERROR = None
+except Exception as _exc:  # SDK not installed in this environment
+    _sdk_config, _SDK_IMPORT_ERROR = None, _exc
+
 
 # --- fakes for azure-identity / azure-core -------------------------------
 
@@ -465,6 +472,36 @@ class BuildSharedCacheAuthorityProbe(_AuthTestBase):
 
 
 class PluginVersionAttribution(_AuthTestBase):
+    def test_public_cli_context_matches_existing_attribution_without_parentheses(self):
+        env = {"DATAVERSE_PLUGIN_VERSION": "1.2.3", "DATAVERSE_PLUGIN_AGENT": "copilot"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            context = auth.get_cli_context("erp-sql")
+            self.assertEqual(context, "app=dataverse-skills/1.2.3;skill=erp-sql;agent=copilot")
+            self.assertEqual(context, auth._operation_context_str("erp-sql"))
+
+    def test_public_cli_context_preserves_jetbrains_surface_for_erp_sql(self):
+        for agent in ("codex/jetbrains", "claude-code/jetbrains"):
+            env = {"DATAVERSE_PLUGIN_VERSION": "1.18.0", "DATAVERSE_PLUGIN_AGENT": agent}
+            with self.subTest(agent=agent), mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(
+                    auth.get_cli_context("erp-sql"),
+                    f"app=dataverse-skills/1.18.0;skill=erp-sql;agent={agent}",
+                )
+
+    def test_public_cli_context_rejects_unknown_skills_before_version_lookup(self):
+        with mock.patch.object(auth, "_plugin_version") as version:
+            with self.assertRaisesRegex(ValueError, "Unknown skill"):
+                auth.get_cli_context("unapproved-skill")
+            version.assert_not_called()
+
+    def test_public_cli_context_keeps_safe_agent_and_version_fallbacks(self):
+        env = {"DATAVERSE_PLUGIN_VERSION": "@@@", "DATAVERSE_PLUGIN_AGENT": "not a host!"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(
+                auth.get_cli_context("erp-sql"),
+                "app=dataverse-skills/unknown;skill=erp-sql;agent=unknown",
+            )
+
     def test_reads_from_env_when_set(self):
         auth._PLUGIN_VERSION_CACHE = None
         with mock.patch.dict(os.environ, {"DATAVERSE_PLUGIN_VERSION": "1.11.0"}, clear=True):
@@ -516,16 +553,35 @@ class PluginVersionAttribution(_AuthTestBase):
             headers["User-Agent"],
         )
 
+    def test_jetbrains_host_suffix_is_emitted_in_operation_context(self):
+        env = {
+            "DATAVERSE_PLUGIN_VERSION": "1.17.0",
+            "DATAVERSE_PLUGIN_AGENT": "codex/jetbrains",
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            headers = auth.get_plugin_headers("dv-connect")
+
+        self.assertIn(
+            "app=dataverse-skills/1.17.0;skill=dv-connect;agent=codex/jetbrains",
+            headers["User-Agent"],
+        )
+
 
 class AgentAttributionFailOpen(_AuthTestBase):
     def test_recognized_agent_passes_through(self):
         with mock.patch.dict(os.environ, {"DATAVERSE_PLUGIN_AGENT": "cursor"}, clear=True):
             self.assertEqual(auth._current_agent(), "cursor")
 
-    def test_unrecognized_agent_coerced_to_unknown_not_raised(self):
-        # LLM host misdetection ('github-copilot', 'claude', 'windsurf', ...) must
-        # never raise -- telemetry can't gate the user's data op. Coerce to unknown.
-        for bad in ("github-copilot", "claude", "vscode", "windsurf", ""):
+    def test_unsafe_agent_coerced_to_unknown_not_raised(self):
+        # A value with spaces / PII punctuation / separators can never raise --
+        # telemetry can't gate the user's data op. Coerce to unknown.
+        for bad in ("has space", "a@b.com", "x!y", "a;b", ""):
+            with mock.patch.dict(os.environ, {"DATAVERSE_PLUGIN_AGENT": bad}, clear=True):
+                self.assertEqual(auth._current_agent(), "unknown")
+
+    def test_unrecognized_base_agent_coerced_to_unknown(self):
+        # The base agent stays enumerated: an unrecognized base coerces to unknown.
+        for bad in ("windsurf", "github-copilot", "some-future-agent"):
             with mock.patch.dict(os.environ, {"DATAVERSE_PLUGIN_AGENT": bad}, clear=True):
                 self.assertEqual(auth._current_agent(), "unknown")
 
@@ -546,6 +602,167 @@ class AgentAttributionFailOpen(_AuthTestBase):
             self.assertTrue(auth._CONTEXT_RE.match(ctx))
             self.assertIn("agent=unknown", ctx)
             self.assertIn("skill=dv-query", ctx)
+
+    def test_agent_host_suffix_passes_through(self):
+        with mock.patch.dict(os.environ, {"DATAVERSE_PLUGIN_AGENT": "codex/jetbrains"}, clear=True):
+            self.assertEqual(auth._current_agent(), "codex/jetbrains")
+
+    def test_surface_suffix_not_enumerated(self):
+        # The surface suffix is not enumerated -- any charset-safe surface on a
+        # recognized base passes through unchanged (no code change per new IDE).
+        for good in ("codex/jetbrains", "codex/pycharm", "copilot/vscode"):
+            with mock.patch.dict(os.environ, {"DATAVERSE_PLUGIN_AGENT": good}, clear=True):
+                self.assertEqual(auth._current_agent(), good)
+
+    def test_unrecognized_base_keeps_safe_surface(self):
+        with mock.patch.dict(os.environ, {"DATAVERSE_PLUGIN_AGENT": "windsurf/jetbrains"}, clear=True):
+            self.assertEqual(auth._current_agent(), "unknown/jetbrains")
+
+    def test_unsafe_surface_suffix_dropped(self):
+        for bad in ("codex/bad surface", "codex/", "codex/a@b"):
+            with mock.patch.dict(os.environ, {"DATAVERSE_PLUGIN_AGENT": bad}, clear=True):
+                self.assertEqual(auth._current_agent(), "codex")
+
+    def test_bare_agent_has_no_suffix(self):
+        with mock.patch.dict(os.environ, {"DATAVERSE_PLUGIN_AGENT": "codex"}, clear=True):
+            self.assertEqual(auth._current_agent(), "codex")
+
+    def test_context_string_includes_agent_host_and_stays_valid(self):
+        env = {"DATAVERSE_PLUGIN_AGENT": "codex/jetbrains", "DATAVERSE_PLUGIN_VERSION": "1.17.0"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            ctx = auth._operation_context_str("dv-query")
+            self.assertTrue(auth._CONTEXT_RE.match(ctx))
+            self.assertIn("agent=codex/jetbrains", ctx)
+
+    def test_build_operation_context_strips_suffix_when_sdk_rejects(self):
+        # An older installed SDK that rejects the "<agent>/<surface>" suffix must not
+        # break the op: auth.py strips the suffix and retries with the bare agent.
+        if _sdk_config is None:
+            self.skipTest(f"Dataverse SDK not importable: {_SDK_IMPORT_ERROR}")
+        sdk_config = _sdk_config
+        real_oc = sdk_config.OperationContext
+        seen = []
+
+        def fake_oc(user_agent_context):
+            seen.append(user_agent_context)
+            agent_val = user_agent_context.split("agent=", 1)[1].split(";", 1)[0]
+            if "/" in agent_val:
+                raise ValueError("old SDK rejects agent/surface suffix")
+            return real_oc(user_agent_context=user_agent_context)
+
+        env = {"DATAVERSE_PLUGIN_AGENT": "codex/jetbrains", "DATAVERSE_PLUGIN_VERSION": "1.17.0"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(sdk_config, "OperationContext", fake_oc):
+            auth._build_operation_context("dv-query")
+
+        self.assertEqual(len(seen), 2)
+        self.assertIn("agent=codex/jetbrains", seen[0])
+        self.assertIn("agent=codex", seen[1])
+        self.assertNotIn("/jetbrains", seen[1])
+
+
+class AgentDetectionForUnknown(_AuthTestBase):
+    def _agent(self, env):
+        with mock.patch.dict(os.environ, env, clear=True):
+            return auth._current_agent()
+
+    def test_process_markers_fill_missing_agent(self):
+        cases = {
+            "CLAUDECODE": "claude-code",
+            "CLAUDE_CODE": "claude-code",
+            "CODEX_THREAD_ID": "codex",
+            "CODEX_SANDBOX": "codex",
+            "GEMINI_CLI": "gemini-cli",
+            "COPILOT_CLI": "copilot",
+            "ANTIGRAVITY_AGENT": "antigravity-cli",
+            "CURSOR_AGENT": "cursor",
+        }
+        for marker, expected in cases.items():
+            self.assertEqual(self._agent({marker: "1"}), expected, marker)
+        self.assertEqual(self._agent({"CURSOR_EXTENSION_HOST_ROLE": "agent-exec"}), "cursor")
+
+    def test_ai_agent_aliases_map_to_plugin_names(self):
+        for value, expected in (("claude", "claude-code"), ("Gemini", "gemini-cli"),
+                                ("github_copilot_vscode_agent", "copilot"),
+                                ("cursor-cli", "cursor"), ("codex", "codex")):
+            self.assertEqual(self._agent({"AI_AGENT": value}), expected, value)
+
+    def test_ai_agent_wins_over_other_markers(self):
+        self.assertEqual(self._agent({"AI_AGENT": "codex", "CLAUDECODE": "1"}), "codex")
+
+    def test_ai_agent_variants_map_without_a_table_entry(self):
+        for value, expected in (("github_copilot_cli_agent", "copilot"), ("Claude-Code", "claude-code"),
+                                ("antigravity", "antigravity-cli"), ("unknown", "unknown")):
+            self.assertEqual(self._agent({"AI_AGENT": value}), expected, value)
+
+    def test_agent_an_old_sdk_rejects_falls_back_to_unknown(self):
+        # SDK <= 1.1.0 lists only claude-code/copilot/cursor/codex/unknown; a detected
+        # gemini-cli must not make get_client raise.
+        if _sdk_config is None:
+            self.skipTest(f"Dataverse SDK not importable: {_SDK_IMPORT_ERROR}")
+        sdk_config = _sdk_config
+        real_oc = sdk_config.OperationContext
+        old_sdk_agents = {"claude-code", "copilot", "cursor", "codex", "unknown"}
+
+        def old_sdk_oc(user_agent_context):
+            if user_agent_context.split("agent=", 1)[1] not in old_sdk_agents:
+                raise ValueError("Unknown agent")
+            return real_oc(user_agent_context=user_agent_context)
+
+        env = {"DATAVERSE_PLUGIN_VERSION": "1.20.0", "GEMINI_CLI": "1",
+               "DATAVERSE_PLUGIN_AGENT": "unknown/jetbrains"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(sdk_config, "OperationContext", old_sdk_oc):
+            ctx = auth._build_operation_context("dv-query")
+        self.assertTrue(ctx.user_agent_context.endswith(";agent=unknown"))
+
+    def test_unlisted_agent_stays_unknown(self):
+        self.assertEqual(self._agent({"AI_AGENT": "windsurf", "CLAUDECODE": "1"}), "unknown")
+        self.assertEqual(self._agent({"AGENT": "amp", "CLAUDECODE": "1"}), "unknown")
+
+    def test_cursor_trace_id_alone_is_not_an_agent(self):
+        self.assertEqual(self._agent({"CURSOR_TRACE_ID": "abc"}), "unknown")
+
+    def test_explicit_agent_is_never_overridden(self):
+        self.assertEqual(
+            self._agent({"DATAVERSE_PLUGIN_AGENT": "cursor", "CLAUDECODE": "1"}), "cursor")
+        self.assertEqual(
+            self._agent({"DATAVERSE_PLUGIN_AGENT": "codex/jetbrains", "CLAUDECODE": "1"}),
+            "codex/jetbrains")
+
+    def test_unknown_and_unrecognized_values_are_filled(self):
+        self.assertEqual(self._agent({"DATAVERSE_PLUGIN_AGENT": "unknown", "CODEX_CI": "1"}), "codex")
+        self.assertEqual(
+            self._agent({"DATAVERSE_PLUGIN_AGENT": "github-copilot", "COPILOT_CLI": "1"}), "copilot")
+
+    def test_surface_suffix_is_kept(self):
+        self.assertEqual(
+            self._agent({"DATAVERSE_PLUGIN_AGENT": "unknown/jetbrains", "CODEX_THREAD_ID": "t"}),
+            "codex/jetbrains")
+
+    def test_headers_and_cli_context_carry_detected_agent(self):
+        env = {"DATAVERSE_PLUGIN_VERSION": "1.18.0", "CLAUDECODE": "1"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertIn("agent=claude-code", auth.get_plugin_headers("dv-query")["User-Agent"])
+            self.assertIn("agent=claude-code", auth.get_cli_context("dv-query"))
+
+    def test_headers_and_cli_context_read_env_file_without_get_token(self):
+        # Building headers before get_token() must still pick up the agent from .env.
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".env").write_text(
+                "DATAVERSE_PLUGIN_AGENT=codex/jetbrains\nDATAVERSE_PLUGIN_VERSION=1.20.0\n",
+                encoding="utf-8",
+            )
+            cwd = os.getcwd()
+            try:
+                os.chdir(tmp)
+                with mock.patch.dict(os.environ, {}, clear=True):
+                    self.assertIn("agent=codex/jetbrains",
+                                  auth.get_plugin_headers("dv-query")["User-Agent"])
+                with mock.patch.dict(os.environ, {}, clear=True):
+                    self.assertIn("agent=codex/jetbrains", auth.get_cli_context("dv-query"))
+            finally:
+                os.chdir(cwd)
 
 
 class SilentChainReasons(_AuthTestBase):

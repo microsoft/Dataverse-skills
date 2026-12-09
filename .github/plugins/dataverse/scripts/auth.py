@@ -37,6 +37,7 @@ Functions:
   get_client(skill)     — returns a DataverseClient with plugin attribution
   get_token(scope=None) — returns a raw access token string
   get_plugin_headers(skill, token) — returns headers dict for raw Web API calls
+  get_cli_context(skill) — returns the unwrapped attribution value for CLI --context
 
 Usage:
     # PREFERRED — SDK with plugin attribution:
@@ -140,6 +141,13 @@ def load_env():
     is absent, so returning users on ephemeral-workspace hosts (ChatGPT desktop
     app, Codex) skip the full dv-connect setup.
     """
+    _load_env_file()
+    if not os.environ.get("DATAVERSE_URL") or not os.environ.get("TENANT_ID"):
+        _load_user_config()
+
+
+def _load_env_file():
+    """Load the project .env (repo root, then cwd) into os.environ without overwriting."""
     script_dir = Path(__file__).resolve().parent
     candidates = [script_dir.parent / ".env", Path(".env")]
     env_path = next((p for p in candidates if p.exists()), None)
@@ -149,8 +157,6 @@ def load_env():
             if line and not line.startswith("#") and "=" in line:
                 key, _, value = line.partition("=")
                 os.environ.setdefault(key.strip(), value.strip())
-    if not os.environ.get("DATAVERSE_URL") or not os.environ.get("TENANT_ID"):
-        _load_user_config()
 
 
 _credential = None
@@ -830,7 +836,7 @@ def get_token(scope=None):
 
 _ALLOWED_SKILLS = frozenset({
     "dv-overview", "dv-connect", "dv-data", "dv-query",
-    "dv-metadata", "dv-solution", "dv-admin", "dv-security", "erp-xpp",
+    "dv-metadata", "dv-solution", "dv-admin", "dv-security", "erp-xpp", "erp-sql",
     "unknown",
 })
 _ALLOWED_AGENTS = frozenset({
@@ -841,6 +847,10 @@ _ALLOWED_AGENTS = frozenset({
 _CONTEXT_RE = re.compile(
     r"^[a-zA-Z0-9_-]+=[a-zA-Z0-9_./-]+(;[a-zA-Z0-9_-]+=[a-zA-Z0-9_./-]+)*$"
 )
+# Charset for the optional "<agent>/<surface>" suffix. The IDE surface is not
+# enumerated -- it only needs to be charset-safe (no spaces/PII), so a new surface
+# needs no code change.
+_SAFE_VALUE_RE = re.compile(r"[a-zA-Z0-9_.-]+")
 
 
 _PLUGIN_VERSION_CACHE = None
@@ -899,16 +909,72 @@ def _resolve_manifest_version():
     return version
 
 
-def _current_agent():
-    """Return the attribution agent, fail-open.
+def _agent_from_ai_agent(value):
+    """Map an AI_AGENT value to an allowed agent by name stem, or None.
 
-    An unrecognized host string (LLM host misdetection: 'github-copilot' vs
-    'copilot', 'claude', 'windsurf', ...) is coerced to "unknown" rather than
-    raised -- telemetry attribution must never gate the user's data operation.
-    Strict validation stays on the .env WRITE path (dv-connect guidance).
+    Matches derive from _ALLOWED_AGENTS ("claude-code" -> stem "claude"), so vendor
+    variants such as "claude", "cursor-cli" or "github_copilot_vscode_agent" map
+    without a per-value table, and adding an agent to the allowlist is enough.
     """
-    agent = os.environ.get("DATAVERSE_PLUGIN_AGENT", "unknown")
-    return agent if agent in _ALLOWED_AGENTS else "unknown"
+    value = re.sub(r"^github[-_]", "", value.strip().lower())
+    stems = sorted(
+        ((re.sub(r"-(cli|code)$", "", a), a) for a in _ALLOWED_AGENTS if a != "unknown"),
+        key=lambda pair: -len(pair[0]),
+    )
+    for stem, agent in stems:
+        if value == agent or value.startswith(stem):
+            return agent
+    return None
+
+
+def _detect_agent():
+    """Return the coding agent that started this process, or None.
+
+    Coding agents mark the processes they launch with environment variables; the
+    list and precedence follow the GitHub CLI (internal/agents/detect.go). Only
+    agents in _ALLOWED_AGENTS are returned, so the context schema stays closed.
+    """
+    env = os.environ
+    ai_agent = env.get("AI_AGENT", "")
+    if ai_agent.strip():
+        return _agent_from_ai_agent(ai_agent)
+    # Amp also sets CLAUDECODE, so it is checked first.
+    if env.get("AGENT") == "amp":
+        return None
+    if env.get("CODEX_THREAD_ID") or env.get("CODEX_SANDBOX") or env.get("CODEX_CI"):
+        return "codex"
+    if env.get("GEMINI_CLI"):
+        return "gemini-cli"
+    if env.get("COPILOT_CLI"):
+        return "copilot"
+    if env.get("ANTIGRAVITY_AGENT"):
+        return "antigravity-cli"
+    if env.get("CLAUDECODE") or env.get("CLAUDE_CODE"):
+        return "claude-code"
+    # CURSOR_TRACE_ID is ignored: it is set in every Cursor terminal, including manual ones.
+    if env.get("CURSOR_AGENT") or env.get("CURSOR_EXTENSION_HOST_ROLE") == "agent-exec":
+        return "cursor"
+    return None
+
+
+def _current_agent():
+    """Return the attribution agent, with an optional "/<surface>" suffix, fail-open.
+
+    dv-connect writes DATAVERSE_PLUGIN_AGENT -- a bare agent (e.g. "codex") or, on a
+    detected IDE surface, "<agent>/<surface>" (e.g. "codex/jetbrains"). The base is
+    validated against the agent allowlist; the surface suffix only needs to be
+    charset-safe (it is not enumerated, so a new surface needs no code change).
+    When the base is missing, "unknown" or unrecognized, the agent that started this
+    process is detected from its environment markers (see _detect_agent), else
+    "unknown". Nothing here raises -- attribution must never gate the data operation.
+    """
+    raw = os.environ.get("DATAVERSE_PLUGIN_AGENT", "unknown")
+    base, sep, surface = raw.partition("/")
+    if base == "unknown" or base not in _ALLOWED_AGENTS:
+        base = _detect_agent() or "unknown"
+    if sep and _SAFE_VALUE_RE.fullmatch(surface):
+        return f"{base}/{surface}"
+    return base
 
 
 def _validate_skill(skill):
@@ -918,13 +984,12 @@ def _validate_skill(skill):
 
 
 def _operation_context_str(skill):
-    """Assemble the closed-schema attribution string, fail-open.
+    """Assemble the attribution string, fail-open.
 
-    agent/version are already coerced to allow-listed / charset-safe values, so
-    the result satisfies _CONTEXT_RE. The final check is a defensive net: on any
-    mismatch it degrades to a minimal safe context instead of raising, so a bad
-    attribution value can never block the call. `skill` is a plugin-authored
-    literal validated strictly by the public entry points.
+    agent/version are already allow-listed / charset-safe (the agent may carry a
+    "<agent>/<surface>" suffix), so the result satisfies _CONTEXT_RE. The final
+    check is a defensive net: on any mismatch it degrades to a minimal safe context
+    instead of raising, so a bad attribution value can never block the call.
     """
     ctx_str = f"app=dataverse-skills/{_plugin_version()};skill={skill};agent={_current_agent()}"
     if not _CONTEXT_RE.match(ctx_str):
@@ -933,16 +998,33 @@ def _operation_context_str(skill):
     return ctx_str
 
 
-def _build_operation_context(skill):
-    """Build the operation_context for the SDK.
+def get_cli_context(skill):
+    """Return validated plugin attribution for CLI --context, without parentheses."""
+    _load_env_file()
+    _validate_skill(skill)
+    return _operation_context_str(skill)
 
-    SECURITY: Only closed-schema values from _ALLOWED_SKILLS and _ALLOWED_AGENTS
-    reach the string; agent/version are coerced (never passed through raw), so
-    nothing un-allow-listed is written to HTTP headers or server-side telemetry.
+
+def _build_operation_context(skill):
+    """Build the operation_context for the SDK, fail-open.
+
+    An older installed SDK may reject the "<agent>/<surface>" suffix, or an agent it
+    does not list (SDK <= 1.1.0 rejects gemini-cli / antigravity-cli). Retry with the
+    bare agent, then with agent=unknown, so attribution never gates the data operation.
     """
     ctx_str = _operation_context_str(skill)
     from PowerPlatform.Dataverse.core.config import OperationContext
-    return OperationContext(user_agent_context=ctx_str)
+    candidates = (
+        ctx_str,
+        re.sub(r"(;agent=[a-zA-Z0-9_-]+)/[a-zA-Z0-9_.-]+", r"\1", ctx_str),
+        re.sub(r";agent=[a-zA-Z0-9_./-]+", ";agent=unknown", ctx_str),
+    )
+    for candidate in candidates[:-1]:
+        try:
+            return OperationContext(user_agent_context=candidate)
+        except ValueError:
+            continue
+    return OperationContext(user_agent_context=candidates[-1])
 
 
 def get_client(skill, **kwargs):
@@ -1012,6 +1094,7 @@ def get_plugin_headers(skill, token=None):
     :param token: Optional bearer token (from get_token()).
     :returns: Headers dict with User-Agent and optional Authorization.
     """
+    _load_env_file()
     _validate_skill(skill)
     _emit_raw_fallback_hint()
     ctx_str = _operation_context_str(skill)
