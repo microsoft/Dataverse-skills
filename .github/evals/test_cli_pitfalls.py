@@ -111,6 +111,26 @@ class TestSkillPitfallGuardrailsPresent(unittest.TestCase):
         self.assertIn("search_data", query)
         self.assertIn("$metadata", query)
 
+    def test_dv_metadata_currency_columns_has_cli_and_headless_urllib_fallback(self):
+        ref = SKILLS_DIR / "dv-metadata" / "references" / "currency-columns.md"
+        text = ref.read_text(encoding="utf-8")
+        self.assertIn("dataverse api request", text)
+        self.assertNotIn("not `urllib`", text)
+        self.assertEqual(sc.check_cli_attribution("dv-metadata/references/currency-columns.md", text), [])
+        self.assertEqual(sc.check_python_blocks("dv-metadata/references/currency-columns.md", text), [])
+        self.assertEqual(sc.check_auth_patterns("dv-metadata/references/currency-columns.md", text), [])
+
+        py_blocks = sc.extract_fenced_blocks(text, "python")
+        self.assertEqual(len(py_blocks), 1, "Expected one runnable Python fallback block")
+        _, block = py_blocks[0]
+        compile(block, str(ref), "exec")
+        self.assertIn('get_plugin_headers("dv-metadata", get_token())', block)
+        self.assertIn("urllib.request", block)
+        self.assertNotIn("import requests", block)
+        self.assertIn("MoneyAttributeMetadata", block)
+        self.assertIn('"OData-Version": "4.0"', block)
+        self.assertIn('"Content-Type": "application/json"', block)
+
 
 if __name__ == "__main__":
     unittest.main()
