@@ -900,7 +900,7 @@ class AgentDetectionForUnknown(_AuthTestBase):
                 os.chdir(cwd)
 
     def test_deterministic_user_agent_regex_zero_unknown_across_helpers(self):
-        # Regression guard for ADO #6876832: across all supported agent hosts and
+        # Regression guard: across all supported agent hosts and
         # helper entry points (urllib headers, CLI context, and Python SDK OperationContext),
         # User-Agent must match the strict closed schema with zero agent=unknown and
         # zero dataverse-skills/unknown even offline without .env attribution keys.
