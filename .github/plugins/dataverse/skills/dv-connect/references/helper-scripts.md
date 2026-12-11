@@ -28,11 +28,9 @@ for f in auth.py enable-mcp-client.py; do
 done
 ```
 
-**Skip condition:** `scripts/auth.py` and `scripts/enable-mcp-client.py` both exist.
+**Skip condition:** `scripts/auth.py` and `scripts/enable-mcp-client.py` both exist, AND `scripts/auth.py` defines `_BUNDLED_PLUGIN_VERSION` matching the current plugin version (pre-`1.21.1` copies lack `_BUNDLED_PLUGIN_VERSION` and/or live agent detection and should be refreshed).
 
-An existing copy can still be outdated. If **erp-sql** reports a missing or
-incompatible helper, do not apply the skip condition: refresh `scripts/auth.py`
-from the current plugin's helper source, preserving any local customizations.
+An existing copy can still be outdated. If `scripts/auth.py` lacks `_BUNDLED_PLUGIN_VERSION`, lags the loaded manifest version, or **erp-sql** reports a missing or incompatible helper, do not apply the skip condition: refresh `scripts/auth.py` from the current plugin's helper source, preserving any local customizations.
 ERP SQL requires `load_env` and the public `get_cli_context(skill)` function,
 which returns the unwrapped value for the Dataverse CLI's `--context` flag.
 Native plugin installs prefer their bundled helper over the workspace copy.

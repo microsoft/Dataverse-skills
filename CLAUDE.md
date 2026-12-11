@@ -150,7 +150,7 @@ Contributors who aren't on the maintainers team need two team members to review.
 
 ## Version Bumping
 
-When a PR changes any published plugin content (`.github/plugins/dataverse/**`), bump the plugin version before merging. Version must be updated in all thirteen fields (across ten files):
+When a PR changes any published plugin content (`.github/plugins/dataverse/**`), bump the plugin version before merging. Version must be updated in all fourteen fields (across eleven files):
 
 1. `.github/plugin/marketplace.json` — top-level `metadata.version`
 2. `.github/plugin/marketplace.json` — plugin entry `version`
@@ -165,8 +165,9 @@ When a PR changes any published plugin content (`.github/plugins/dataverse/**`),
 11. `gemini-extension.json` (repo root, read by the Gemini CLI extensions gallery) — `version`
 12. `.github/plugins/dataverse/.antigravity-plugin/plugin.json`: `version` (Antigravity Marketplace)
 13. `.github/plugins/dataverse/mcp_config.json` — the `dataverse-skills/<version>` segment of `mcpServers.dataverse.env.DATAVERSE_OPERATION_CONTEXT` (Antigravity plugin-scoped MCP server)
+14. `.github/plugins/dataverse/scripts/auth.py` — `_BUNDLED_PLUGIN_VERSION`
 
-All thirteen must match. The static eval (`python .github/evals/static_checks.py`) verifies version consistency and will fail if any field drifts.
+All fourteen must match. The static eval (`python .github/evals/static_checks.py`) verifies version consistency and will fail if any field drifts.
 
 `mcp_config.json` also pins the `@microsoft/dataverse` package version (Antigravity requires a pinned package). Whoever bumps the plugin version also moves that pin to the current release (`npm view @microsoft/dataverse version`) and updates the `agy mcp add` command in `skills/dv-connect/references/mcp-configuration.md` to match; `EVAL-ANTIGRAVITY-05` fails if the two differ, but it does not check that the pin is current.
 

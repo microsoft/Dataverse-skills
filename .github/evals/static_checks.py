@@ -64,8 +64,8 @@ CAT-6  dv-admin Allowlist Enforcement
        
 CAT-7  Manifest Version Consistency
        Checks that the plugin version matches across all marketplace and plugin
-       manifest files, preventing drift when version bumps miss a file.
-    EVAL-VERSION-01  All thirteen version fields match (10 files, 13 fields total)
+       manifest files and scripts/auth.py, preventing drift when version bumps miss a file.
+    EVAL-VERSION-01  All fourteen version fields match (11 files, 14 fields total)
        EVAL-VERSION-02  Version format is valid semver (x.y.z)
 
 CAT-8  Skill Token Budget (Anthropic Skills spec)
@@ -616,6 +616,12 @@ SEMVER_PATTERN = re.compile(r"^\d+\.\d+\.\d+$")
 GEMINI_CONTEXT_VERSION_PATTERN = re.compile(r"^app=dataverse-skills/([^;]+);")
 
 
+AUTH_BUNDLED_VERSION_PATTERN = re.compile(
+    r'^_BUNDLED_PLUGIN_VERSION\s*=\s*"([^"]+)"',
+    re.MULTILINE,
+)
+
+
 def _gemini_context_version(manifest):
     context = manifest["mcpServers"]["dataverse"]["env"]["DATAVERSE_OPERATION_CONTEXT"]
     match = GEMINI_CONTEXT_VERSION_PATTERN.match(context)
@@ -624,10 +630,10 @@ def _gemini_context_version(manifest):
 
 def check_version_consistency(repo_root):
     """
-    EVAL-VERSION-01: All thirteen version fields match across manifest files.
+    EVAL-VERSION-01: All fourteen version fields match across manifests and auth.py.
     EVAL-VERSION-02: Version format is valid semver (x.y.z).
 
-    The thirteen version fields live in ten files:
+    The fourteen version fields live in eleven files:
       1. .github/plugin/marketplace.json -- metadata.version
       2. .github/plugin/marketplace.json -- plugins[0].version
       3. .github/plugins/dataverse/.claude-plugin/plugin.json -- version
@@ -640,9 +646,10 @@ def check_version_consistency(repo_root):
      10. .github/plugins/dataverse/gemini-extension.json --
          mcpServers.dataverse.env.DATAVERSE_OPERATION_CONTEXT (app version)
      11. gemini-extension.json (repo root, read by the Gemini gallery) -- version
-    12. .github/plugins/dataverse/.antigravity-plugin/plugin.json -- version
+     12. .github/plugins/dataverse/.antigravity-plugin/plugin.json -- version
      13. .github/plugins/dataverse/mcp_config.json --
          mcpServers.dataverse.env.DATAVERSE_OPERATION_CONTEXT (app version)
+     14. .github/plugins/dataverse/scripts/auth.py -- _BUNDLED_PLUGIN_VERSION
     """
     failures = []
 
@@ -754,6 +761,26 @@ def check_version_consistency(repo_root):
                 f"EVAL-VERSION-02 [{rel_path}] '{field}' = '{version}' "
                 f"does not match semver format x.y.z"
             )
+
+    auth_rel = ".github/plugins/dataverse/scripts/auth.py"
+    auth_path = repo_root / auth_rel
+    if not auth_path.exists():
+        failures.append(f"EVAL-VERSION-01 [{auth_rel}] helper file not found")
+    else:
+        auth_text = auth_path.read_text(encoding="utf-8")
+        match = AUTH_BUNDLED_VERSION_PATTERN.search(auth_text)
+        if not match:
+            failures.append(
+                f"EVAL-VERSION-01 [{auth_rel}] missing '_BUNDLED_PLUGIN_VERSION' field"
+            )
+        else:
+            auth_version = match.group(1)
+            found.append((auth_rel, "_BUNDLED_PLUGIN_VERSION", auth_version))
+            if not SEMVER_PATTERN.match(auth_version):
+                failures.append(
+                    f"EVAL-VERSION-02 [{auth_rel}] '_BUNDLED_PLUGIN_VERSION' = '{auth_version}' "
+                    f"does not match semver format x.y.z"
+                )
 
     # EVAL-VERSION-01: all collected versions must match
     unique_versions = {v for _, _, v in found}

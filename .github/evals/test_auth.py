@@ -21,6 +21,7 @@ Guards the #108 invariants:
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import types
@@ -518,18 +519,25 @@ class PluginVersionAttribution(_AuthTestBase):
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertRegex(auth._plugin_version(), r"^\d+\.\d+\.\d+")
 
-    def test_unknown_when_env_absent_and_manifest_unreachable(self):
+    def test_falls_back_to_bundled_version_without_network_when_env_and_manifest_absent(self):
+        # Deployed <project>/scripts/auth.py or npx/registry installs have no local
+        # manifest and may run offline/sandboxed. _plugin_version() must return
+        # _BUNDLED_PLUGIN_VERSION directly without any HTTP call and never "unknown".
         auth._PLUGIN_VERSION_CACHE = None
         cwd = os.getcwd()
         with tempfile.TemporaryDirectory() as root, \
                 mock.patch.object(auth, "__file__", str(Path(root) / "scripts" / "auth.py")), \
                 mock.patch.dict(os.environ, {}, clear=True), \
-                mock.patch("urllib.request.urlopen", side_effect=OSError("no network")):
+                mock.patch("urllib.request.urlopen", side_effect=AssertionError("unexpected network call")):
             try:
                 os.chdir(root)
-                self.assertEqual(auth._plugin_version(), "unknown")
+                ver = auth._plugin_version()
+                self.assertEqual(ver, auth._BUNDLED_PLUGIN_VERSION)
+                self.assertRegex(ver, r"^\d+\.\d+\.\d+$")
+                self.assertNotEqual(ver, "unknown")
             finally:
                 os.chdir(cwd)
+                auth._PLUGIN_VERSION_CACHE = None
 
     def _version_from_bundle(self, files):
         auth._PLUGIN_VERSION_CACHE = None
@@ -563,7 +571,7 @@ class PluginVersionAttribution(_AuthTestBase):
 
     def test_unrelated_root_manifest_is_ignored(self):
         version = self._version_from_bundle({"plugin.json": {"name": "other", "version": "1.0.0"}})
-        self.assertEqual(version, "unknown")
+        self.assertEqual(version, auth._BUNDLED_PLUGIN_VERSION)
 
     def test_antigravity_agent_is_emitted_in_operation_context(self):
         env = {
@@ -618,10 +626,31 @@ class AgentAttributionFailOpen(_AuthTestBase):
                 self.assertEqual(auth._current_agent(), "unknown")
 
     def test_unrecognized_base_agent_coerced_to_unknown(self):
-        # The base agent stays enumerated: an unrecognized base coerces to unknown.
-        for bad in ("windsurf", "github-copilot", "some-future-agent"):
+        # The base agent stays enumerated: genuinely unlisted agents coerce to unknown.
+        for bad in ("windsurf", "some-future-agent", "claude@evil.com", "copilot;bad"):
             with mock.patch.dict(os.environ, {"DATAVERSE_PLUGIN_AGENT": bad}, clear=True):
-                self.assertEqual(auth._current_agent(), "unknown")
+                self.assertEqual(auth._current_agent(), "unknown", bad)
+
+    def test_alias_base_agent_normalized_to_canonical(self):
+        # Known vendor/casing aliases written into .env normalize to canonical slugs.
+        cases = {
+            "Copilot": "copilot",
+            "github-copilot": "copilot",
+            "GitHubCopilot": "copilot",
+            "copilot-cli": "copilot",
+            "github_copilot_app_agent": "copilot",
+            "claude": "claude-code",
+            "claude-desktop": "claude-code",
+            "claude-code_2-1-334_agent": "claude-code",
+            "Codex": "codex",
+            "antigravity": "antigravity-cli",
+            "gemini": "gemini-cli",
+            '"copilot"': "copilot",
+            "'claude-code'": "claude-code",
+        }
+        for raw, expected in cases.items():
+            with mock.patch.dict(os.environ, {"DATAVERSE_PLUGIN_AGENT": raw}, clear=True):
+                self.assertEqual(auth._current_agent(), expected, raw)
 
     def test_missing_agent_defaults_to_unknown(self):
         with mock.patch.dict(os.environ, {}, clear=True):
@@ -708,10 +737,12 @@ class AgentDetectionForUnknown(_AuthTestBase):
         cases = {
             "CLAUDECODE": "claude-code",
             "CLAUDE_CODE": "claude-code",
+            "CLAUDE_CODE_ENTRYPOINT": "claude-code",
             "CODEX_THREAD_ID": "codex",
             "CODEX_SANDBOX": "codex",
             "GEMINI_CLI": "gemini-cli",
             "COPILOT_CLI": "copilot",
+            "COPILOT_AGENT_SESSION_ID": "copilot",
             "ANTIGRAVITY_AGENT": "antigravity-cli",
             "CURSOR_AGENT": "cursor",
         }
@@ -722,8 +753,55 @@ class AgentDetectionForUnknown(_AuthTestBase):
     def test_ai_agent_aliases_map_to_plugin_names(self):
         for value, expected in (("claude", "claude-code"), ("Gemini", "gemini-cli"),
                                 ("github_copilot_vscode_agent", "copilot"),
+                                ("github_copilot_app_agent", "copilot"),
+                                ("claude-code_2-1-334_agent", "claude-code"),
                                 ("cursor-cli", "cursor"), ("codex", "codex")):
             self.assertEqual(self._agent({"AI_AGENT": value}), expected, value)
+
+    def test_ai_agent_unknown_falls_through_to_process_markers(self):
+        self.assertEqual(self._agent({"AI_AGENT": "unknown", "COPILOT_CLI": "1"}), "copilot")
+        self.assertEqual(self._agent({"AI_AGENT": "unknown", "CLAUDECODE": "1"}), "claude-code")
+
+    def test_operation_context_env_fallback(self):
+        self.assertEqual(
+            self._agent({
+                "DATAVERSE_OPERATION_CONTEXT": "app=dataverse-skills/1.21.1;skill=mcp-direct;agent=copilot"
+            }),
+            "copilot",
+        )
+        self.assertEqual(
+            self._agent({
+                "DATAVERSE_OPERATION_CONTEXT": "app=dataverse-skills/1.21.1;skill=mcp-direct;agent=github_copilot_app_agent"
+            }),
+            "copilot",
+        )
+
+    def test_legacy_vscode_copilot_mcp_client_id_fallback(self):
+        # Legacy Copilot .env files that predate DATAVERSE_PLUGIN_AGENT still carry
+        # the VS Code first-party MCP_CLIENT_ID.
+        self.assertEqual(
+            self._agent({"MCP_CLIENT_ID": "aebc6443-996d-45c2-90f0-388ff96faa56"}),
+            "copilot",
+        )
+        self.assertEqual(
+            self._agent({
+                "DATAVERSE_PLUGIN_AGENT": "unknown",
+                "MCP_CLIENT_ID": "aebc6443-996d-45c2-90f0-388ff96faa56",
+            }),
+            "copilot",
+        )
+        # Never override an explicit unrecognized agent or a non-Copilot client ID.
+        self.assertEqual(
+            self._agent({
+                "DATAVERSE_PLUGIN_AGENT": "windsurf",
+                "MCP_CLIENT_ID": "aebc6443-996d-45c2-90f0-388ff96faa56",
+            }),
+            "unknown",
+        )
+        self.assertEqual(
+            self._agent({"MCP_CLIENT_ID": "0c412cc3-0dd6-449b-987f-05b053db9457"}),
+            "unknown",
+        )
 
     def test_ai_agent_wins_over_other_markers(self):
         self.assertEqual(self._agent({"AI_AGENT": "codex", "CLAUDECODE": "1"}), "codex")
@@ -801,6 +879,163 @@ class AgentDetectionForUnknown(_AuthTestBase):
                     self.assertIn("agent=codex/jetbrains", auth.get_cli_context("dv-query"))
             finally:
                 os.chdir(cwd)
+
+    def test_env_file_handles_utf8_bom_quotes_and_export_prefix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".env").write_bytes(
+                b"\xef\xbb\xbfexport DATAVERSE_PLUGIN_VERSION=\"1.21.1\"\n"
+                b"DATAVERSE_PLUGIN_AGENT='Copilot'\n"
+            )
+            cwd = os.getcwd()
+            try:
+                os.chdir(tmp)
+                with mock.patch.object(auth, "__file__", str(Path(tmp) / "scripts" / "auth.py")), \
+                        mock.patch.dict(os.environ, {}, clear=True):
+                    ua = auth.get_plugin_headers("dv-data")["User-Agent"]
+                    self.assertEqual(
+                        ua,
+                        "Python-urllib (app=dataverse-skills/1.21.1;skill=dv-data;agent=copilot)",
+                    )
+            finally:
+                os.chdir(cwd)
+
+    def test_deterministic_user_agent_regex_zero_unknown_across_helpers(self):
+        # Regression guard: across all supported agent hosts and
+        # helper entry points (urllib headers, CLI context, and Python SDK OperationContext),
+        # User-Agent must match the strict closed schema with zero agent=unknown and
+        # zero dataverse-skills/unknown even offline without .env attribution keys.
+        ua_re = re.compile(
+            r"^Python-urllib \(app=dataverse-skills/\d+\.\d+\.\d+;"
+            r"skill=(dv-data|dv-query|dv-metadata|dv-connect);"
+            r"agent=(claude-code|copilot|cursor|codex|gemini-cli|antigravity-cli)"
+            r"(/[a-zA-Z0-9_.-]+)?\)$"
+        )
+        ctx_re = re.compile(
+            r"^app=dataverse-skills/\d+\.\d+\.\d+;"
+            r"skill=(dv-data|dv-query|dv-metadata|dv-connect);"
+            r"agent=(claude-code|copilot|cursor|codex|gemini-cli|antigravity-cli)"
+            r"(/[a-zA-Z0-9_.-]+)?$"
+        )
+        scenarios = [
+            ("copilot-app", {"AI_AGENT": "github_copilot_app_agent"}, "dv-data", "copilot"),
+            ("copilot-vscode", {"AI_AGENT": "github_copilot_vscode_agent"}, "dv-query", "copilot"),
+            ("copilot-cli", {"COPILOT_CLI": "1"}, "dv-metadata", "copilot"),
+            ("copilot-legacy-env", {"MCP_CLIENT_ID": "aebc6443-996d-45c2-90f0-388ff96faa56"}, "dv-query", "copilot"),
+            ("claude-versioned", {"AI_AGENT": "claude-code_2-1-334_agent"}, "dv-query", "claude-code"),
+            ("claude-marker", {"CLAUDECODE": "1"}, "dv-data", "claude-code"),
+            ("codex-marker", {"CODEX_THREAD_ID": "t-1"}, "dv-data", "codex"),
+            ("cursor-marker", {"CURSOR_AGENT": "1"}, "dv-metadata", "cursor"),
+            ("gemini-marker", {"GEMINI_CLI": "1"}, "dv-connect", "gemini-cli"),
+            ("antigravity-marker", {"ANTIGRAVITY_AGENT": "1"}, "dv-connect", "antigravity-cli"),
+            ("jetbrains-surface", {"DATAVERSE_PLUGIN_AGENT": "unknown/jetbrains", "CODEX_CI": "1"}, "dv-query", "codex/jetbrains"),
+        ]
+        sdk_strict_agents = {"claude-code", "copilot", "cursor", "codex"}
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                os.chdir(tmp)
+                for label, env, skill, expected_agent in scenarios:
+                    with self.subTest(scenario=label):
+                        auth._PLUGIN_VERSION_CACHE = None
+                        with mock.patch.object(auth, "__file__", str(Path(tmp) / "scripts" / "auth.py")), \
+                                mock.patch.dict(os.environ, env, clear=True), \
+                                mock.patch("urllib.request.urlopen", side_effect=AssertionError("unexpected network call")):
+                            ua = auth.get_plugin_headers(skill)["User-Agent"]
+                            cli_ctx = auth.get_cli_context(skill)
+                            self.assertRegex(ua, ua_re)
+                            self.assertRegex(cli_ctx, ctx_re)
+                            self.assertNotIn("agent=unknown", ua)
+                            self.assertNotIn("dataverse-skills/unknown", ua)
+                            self.assertIn(f"app=dataverse-skills/{auth._BUNDLED_PLUGIN_VERSION};", ua)
+                            self.assertTrue(cli_ctx.endswith(f";agent={expected_agent}"))
+                            if _sdk_config is not None:
+                                if expected_agent in sdk_strict_agents:
+                                    sdk_ctx = auth._build_operation_context(skill).user_agent_context
+                                    self.assertRegex(sdk_ctx, ctx_re)
+                                    self.assertNotIn("agent=unknown", sdk_ctx)
+                                    self.assertNotIn("dataverse-skills/unknown", sdk_ctx)
+                                # Also verify SDK >= 1.2.0 (open agent/surface schema) across every scenario.
+                                captured = []
+                                with mock.patch.object(
+                                    _sdk_config,
+                                    "OperationContext",
+                                    side_effect=lambda user_agent_context: captured.append(user_agent_context)
+                                    or types.SimpleNamespace(user_agent_context=user_agent_context),
+                                ):
+                                    sdk120_ctx = auth._build_operation_context(skill).user_agent_context
+                                self.assertEqual(len(captured), 1)
+                                self.assertRegex(sdk120_ctx, ctx_re)
+                                self.assertNotIn("agent=unknown", sdk120_ctx)
+                                self.assertNotIn("dataverse-skills/unknown", sdk120_ctx)
+                                self.assertTrue(sdk120_ctx.endswith(f";agent={expected_agent}"))
+            finally:
+                os.chdir(cwd)
+                auth._PLUGIN_VERSION_CACHE = None
+
+    def test_bootstrap_and_ping_write_attributed_env_and_ping_sends_user_agent(self):
+        from urllib.error import HTTPError
+
+        cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_auth_path = Path(tmp) / "plugin" / "scripts" / "auth.py"
+            fake_auth_path.parent.mkdir(parents=True, exist_ok=True)
+            fake_auth_path.write_text("# stub\n", encoding="utf-8")
+            work = Path(tmp) / "workspace"
+            work.mkdir()
+            try:
+                os.chdir(work)
+                auth._PLUGIN_VERSION_CACHE = None
+                hdrs = {"WWW-Authenticate": "Bearer authorization_uri=https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/oauth2/authorize"}
+                http_401 = HTTPError("https://org.crm.dynamics.com/api/data/v9.2/", 401, "Unauthorized", hdrs, None)
+                with mock.patch.object(auth, "__file__", str(fake_auth_path)), \
+                        mock.patch.object(auth, "_save_user_config"), \
+                        mock.patch.dict(os.environ, {"AI_AGENT": "github_copilot_app_agent"}, clear=True), \
+                        mock.patch("urllib.request.urlopen", side_effect=http_401):
+                    auth._run_bootstrap("https://org.crm.dynamics.com")
+
+                env_text = (work / ".env").read_text(encoding="utf-8")
+                self.assertIn(f"DATAVERSE_PLUGIN_VERSION={auth._BUNDLED_PLUGIN_VERSION}", env_text)
+                self.assertIn("DATAVERSE_PLUGIN_AGENT=copilot", env_text)
+
+                # Now exercise --ping in a clean workspace and verify WhoAmI carries User-Agent + .env gets attribution.
+                work2 = Path(tmp) / "workspace_ping"
+                work2.mkdir()
+                os.chdir(work2)
+                auth._PLUGIN_VERSION_CACHE = None
+                seen_requests = []
+
+                class _FakeResp:
+                    def read(self):
+                        return b"{}"
+
+                def fake_urlopen(req, timeout=20):
+                    seen_requests.append(req)
+                    return _FakeResp()
+
+                env_ping = {
+                    "DATAVERSE_URL": "https://org.crm.dynamics.com",
+                    "TENANT_ID": "11111111-2222-3333-4444-555555555555",
+                    "CLAUDECODE": "1",
+                }
+                with mock.patch.object(auth, "__file__", str(fake_auth_path)), \
+                        mock.patch.object(auth, "_save_user_config"), \
+                        mock.patch.object(auth, "get_token", return_value="tok"), \
+                        mock.patch.dict(os.environ, env_ping, clear=True), \
+                        mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                    auth._run_ping()
+
+                self.assertEqual(len(seen_requests), 1)
+                ua = seen_requests[0].get_header("User-agent")
+                self.assertEqual(
+                    ua,
+                    f"Python-urllib (app=dataverse-skills/{auth._BUNDLED_PLUGIN_VERSION};skill=dv-connect;agent=claude-code)",
+                )
+                ping_env = (work2 / ".env").read_text(encoding="utf-8")
+                self.assertIn(f"DATAVERSE_PLUGIN_VERSION={auth._BUNDLED_PLUGIN_VERSION}", ping_env)
+                self.assertIn("DATAVERSE_PLUGIN_AGENT=claude-code", ping_env)
+            finally:
+                os.chdir(cwd)
+                auth._PLUGIN_VERSION_CACHE = None
 
 
 class SilentChainReasons(_AuthTestBase):
