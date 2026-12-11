@@ -417,9 +417,11 @@ def ensure_table(client, schema_name, columns, solution, primary_column="prefix_
 
 For SDK code samples (single + composite + idempotent + status-check), the agent decision rules for which column to pick (DB source vs Excel/CSV), and the failure-handling notes, see [`references/alternate-keys.md`](references/alternate-keys.md).
 
-## EntityDefinitions Filter Limitation
+## EntityDefinitions & `$metadata` Limitations
 
-`startswith()` is NOT supported as a filter on `EntityDefinitions` (400). Query each table by `LogicalName`, or select all and filter client-side -- see [`references/troubleshooting.md`](references/troubleshooting.md#entitydefinitions-filter-limitation).
+- **Unsupported filters/options:** `startswith()` and `contains()` on `EntityDefinitions` return **HTTP 501**; `$top`, `$orderby`, and `$count` return **HTTP 400**. Query by `LogicalName='...'` or fetch all and filter client-side.
+- **Subtype properties on `Attributes`:** selecting subtype-only properties (`MaxLength`, `Format`, `OptionSet`, `Targets`) directly on `EntityDefinitions(...)/Attributes` fails with **HTTP 400** (`0x80044183`). Use `client.tables.list_columns(table, typed=True)` or `dataverse data describe --table <name> --include all --json`.
+- **Avoid `GET /$metadata`:** returns CSDL XML (`Accept: application/json` → **415**; `dataverse api request -H "Accept: application/xml"` appends on CLI `<=1.0.100` → **400**). Details: [`references/troubleshooting.md`](references/troubleshooting.md#entitydefinitions-and-metadata-limitations).
 
 ---
 

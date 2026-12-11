@@ -68,14 +68,14 @@ pac admin assign-user --user <email-or-object-id> --role "System Administrator" 
 2. **Confirm against the exact `--environment` you used** — do not re-resolve or shorten it; a different id silently "succeeds" on the wrong org. Query the user's roles with a Dataverse CLI read:
 
 ```bash
-# Resolve the user's systemuserid, then list their assigned roles.
+# Resolve the user's systemuserid, then list their assigned roles (omit leading / on --path).
 # --context carries plugin/skill/agent attribution on the managed CLI call.
 dataverse api request --target dataverse --method GET \
-  --path "/api/data/v9.2/systemusers?%24select=systemuserid&%24filter=internalemailaddress eq 'user@contoso.com'" \
+  --path "api/data/v9.2/systemusers?%24select=systemuserid&%24filter=internalemailaddress eq 'user@contoso.com'" \
   --environment <same-url-as-assign> \
   --context "app=dataverse-skills/<ver>;skill=dv-security;agent=<agent>"
 dataverse api request --target dataverse --method GET \
-  --path "/api/data/v9.2/systemusers(<systemuserid>)/systemuserroles_association?%24select=name" \
+  --path "api/data/v9.2/systemusers(<systemuserid>)/systemuserroles_association?%24select=name" \
   --environment <same-url-as-assign> \
   --context "app=dataverse-skills/<ver>;skill=dv-security;agent=<agent>"
 ```

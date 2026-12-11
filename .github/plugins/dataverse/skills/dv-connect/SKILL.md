@@ -44,7 +44,7 @@ Check each tool independently -- report all missing tools at once. See [tools-se
 | Git | `git --version` |
 | Node.js | `node --version` |
 | PAC CLI | `pac` (prints version banner; `pac --version` is not valid) (see [tools-setup.md](references/tools-setup.md) if not in PATH) |
-| Dataverse CLI | `npm list -g @microsoft/dataverse` |
+| Dataverse CLI | `npm list -g @microsoft/dataverse` (`dataverse --version` is unsupported on CLI `<=1.0.100`; use `dataverse --help`) |
 | .NET SDK | `dotnet --version` |
 | Azure CLI | `az --version` |
 
@@ -247,7 +247,7 @@ Follow [mcp-configuration.md](references/mcp-configuration.md) for host setup, `
 - Antigravity: reuse bundled `dataverse` (`dataverse_dataverse`); set `DATAVERSE_URL` in plugin setup, not a manual registration.
 - Other hosts: check their MCP list or config.
 
-After tenant consent, prefer `dataverse mcp allow <MCP_CLIENT_ID>` for environment allowlisting, even with a bundled server. If `ERP_URL` exists, separately allowlist and validate ERP.
+After tenant consent, run `dataverse mcp allow <MCP_CLIENT_ID>` (`0c412cc3-0dd6-449b-987f-05b053db9457` for the CLI proxy) even with a bundled server — skipping it causes GA `/api/mcp` **403**. On GA 403, stop retrying and check allowlist / PPAC MCP toggle / Admin Only mode (`0x8004a113`) in [mcp-configuration.md](references/mcp-configuration.md). If `ERP_URL` exists, allowlist and validate ERP separately.
 
 **MCP attribution:** Bundled servers already set it. For manual stdio proxy registration, set `DATAVERSE_OPERATION_CONTEXT` from `.env` so the CLI includes it in the User-Agent:
 
@@ -313,10 +313,9 @@ This exercises two Dataverse MCP endpoints with a fresh authentication handshake
 
 **How to read `--validate` output:**
 
-- **Look at the GA / Production endpoint (`/api/mcp`) result first.** If this passes, MCP will work for normal plugin usage regardless of what the Preview endpoint reports.
-- **A `403 Forbidden` on the Preview endpoint (`/api/mcp_preview`) is expected for most environments.** Preview is opt-in per environment; if your environment hasn't enabled it, the Preview check will always fail. This does not indicate a broken setup.
-- **Ignore the overall exit code and the `⚠ Partial success` warning in this case.** The validator returns exit code `1` (failure) unless BOTH `/api/mcp` and `/api/mcp_preview` pass. Because most environments don't enable the Preview endpoint, `--validate` will exit `1` even when MCP is fully functional via the GA endpoint. Focus on per-endpoint results, not the aggregate status.
-- **If the GA endpoint (`/api/mcp`) fails:** that's the real signal to investigate — auth, tenant consent, environment allowlist, or endpoint reachability.
+- **Look at GA (`/api/mcp`) first.** If it passes, MCP works for plugin usage regardless of Preview.
+- **A `403` on Preview (`/api/mcp_preview`) is expected** (opt-in per environment) — ignore the overall exit code `1` and `⚠ Partial success` warning when GA passes.
+- **If GA (`/api/mcp`) fails:** diagnose auth, tenant consent, `dataverse mcp allow`, PPAC MCP toggle, or endpoint reachability.
 
 ### MCP Server Capabilities
 

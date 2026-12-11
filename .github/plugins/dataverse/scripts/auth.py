@@ -899,7 +899,7 @@ _SAFE_VALUE_RE = re.compile(r"[a-zA-Z0-9_.-]+")
 # or deployed <project>/scripts/auth.py copies). Never fetches GitHub main over HTTP,
 # so legacy auth.py copies never masquerade as newer releases and offline/sandboxed
 # hosts never emit app=dataverse-skills/unknown.
-_BUNDLED_PLUGIN_VERSION = "1.21.1"
+_BUNDLED_PLUGIN_VERSION = "1.21.2"
 
 # VS Code / GitHub Copilot first-party AAD client ID written into .env by dv-connect
 # for Copilot workspaces (last-resort fallback for legacy .env files missing

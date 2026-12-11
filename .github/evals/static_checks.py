@@ -103,11 +103,12 @@ CAT-11 Deprecated SDK Read API Gate
        are fine.
        EVAL-DEPRECATED-01  No python code block calls a deprecated read API
 
-CAT-12 CLI Attribution (--context)
-    Checks that every dataverse data-plane CLI command in a shell or
-    unlabeled fenced block (SKILL.md and references/) carries --context for
-    skill attribution. mcp (registration -e) and auth (token flow) exempt.
+CAT-12 CLI Attribution & Guardrails
+    Checks Dataverse CLI shell examples (SKILL.md and references/) for
+    telemetry attribution and known cross-platform/hallucinated-flag pitfalls.
     EVAL-CONTEXT-01  No dataverse data/api/org/env/erp example missing --context
+    EVAL-CLI-01      No 'dataverse --version', '-v', or 'version' invocation
+    EVAL-CLI-02      No leading '/' or absolute URL on 'dataverse api request --path'
 
 CAT-13 Antigravity Plugin
     Checks the native manifest and host attribution required for direct
@@ -1385,6 +1386,13 @@ def check_token_budget(name, text, skill_dir):
 # and auth is the pre-request token flow, so both are intentionally excluded.
 _CLI_CMD_RE = re.compile(r"^\s*dataverse\s+(data|api|org|env|erp)\s+\S+", re.MULTILINE)
 _CONTEXT_FLAG_RE = re.compile(r"--context\s+")
+_CLI_VERSION_HALLUCINATION_RE = re.compile(
+    r"^\s*(?:npx\s+(?:-y\s+)?@microsoft/dataverse(?:@\S+)?|dataverse)\s+(--version|-v|-V|version)\b"
+)
+_CLI_API_REQUEST_RE = re.compile(
+    r"^\s*(?:npx\s+(?:-y\s+)?@microsoft/dataverse(?:@\S+)?|dataverse)\s+api\s+request\b"
+)
+_CLI_PATH_ARG_RE = re.compile(r"""--path\s+(?:"([^"]+)"|'([^']+)'|(\S+))""")
 
 # Shell-ish fence languages (plus unlabeled) that hold runnable CLI examples.
 # python blocks use the SDK, not the CLI, so they are excluded.
@@ -1396,11 +1404,21 @@ def check_cli_attribution(name, text):
     """EVAL-CONTEXT-01: every dataverse data-plane CLI command in a shell fenced
     block must carry --context for skill attribution.
 
-    Per CLAUDE.md verified-failure #3 and the telemetry convention, every
-    dataverse data/api/org/env/erp command should include --context. Scans
-    shell-ish and unlabeled fenced blocks (SKILL.md and references/), skipping
-    python (SDK) blocks. Joins backslash line continuations before checking.
-    mcp (registration -e) and auth (token flow) verbs are intentionally exempt.
+    EVAL-CLI-01: no 'dataverse --version', '-v', or 'version' invocations
+    (unsupported on pinned CLI <=1.0.100 -- exits 1; guards compatibility across
+    installed/pinned CLIs; use 'npm list -g @microsoft/dataverse' or
+    'dataverse --help').
+
+    EVAL-CLI-02: every 'dataverse api request --path <value>' must omit any
+    leading '/' and any absolute URL scheme (http:// or https://). On macOS/Linux
+    .NET parses leading '/' as file:// with empty Host='', and on Windows Git
+    Bash MSYS2 rewrites leading '/' to C:/Program Files/Git/..., causing
+    InvalidOperationException: Absolute URL host '' does not match.
+
+    Scans shell-ish and unlabeled fenced blocks (SKILL.md and references/),
+    skipping python (SDK) blocks. Joins backslash line continuations before checking.
+    mcp (registration -e) and auth (token flow) verbs are intentionally exempt
+    from EVAL-CONTEXT-01.
     """
     failures = []
     for i, m in enumerate(_FENCE_LANG_RE.finditer(text), start=1):
@@ -1417,6 +1435,22 @@ def check_cli_attribution(name, text):
                     f"EVAL-CONTEXT-01 [{name} {lang or 'plain'}-block-{i}] CLI command "
                     f"missing --context attribution: `{cmd}...`"
                 )
+            if _CLI_VERSION_HALLUCINATION_RE.match(line):
+                cmd = line.strip()[:80]
+                failures.append(
+                    f"EVAL-CLI-01 [{name} {lang or 'plain'}-block-{i}] unsupported version "
+                    f"probe `{cmd}` -- use 'npm list -g @microsoft/dataverse' or 'dataverse --help'"
+                )
+            if _CLI_API_REQUEST_RE.match(line):
+                pm = _CLI_PATH_ARG_RE.search(line)
+                if pm:
+                    path_val = pm.group(1) or pm.group(2) or pm.group(3) or ""
+                    if path_val.startswith("/") or re.match(r"^https?://", path_val, re.IGNORECASE):
+                        failures.append(
+                            f"EVAL-CLI-02 [{name} {lang or 'plain'}-block-{i}] `dataverse api request "
+                            f"--path \"{path_val}\"` must be relative without a leading '/' or URL "
+                            f"scheme (e.g., \"api/data/v9.2/...\")"
+                        )
     return failures
 
 

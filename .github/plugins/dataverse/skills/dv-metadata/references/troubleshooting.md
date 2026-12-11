@@ -14,20 +14,26 @@ Detail for `dv-metadata`.
 
 Always translate error codes to plain English before presenting them to the user.
 
-## EntityDefinitions Filter Limitation
+## EntityDefinitions and `$metadata` Limitations
 
-**`startswith()` is NOT supported as a filter on `EntityDefinitions`.** This query will return a 400 error:
+| Pitfall | Status / Error | Fix |
+|---|---|---|
+| `startswith()` or `contains()` in `$filter` on `EntityDefinitions` | **HTTP 501** (`function isn't supported for Metadata Entities`) | Query a single table by `EntityDefinitions(LogicalName='...')`, or fetch `EntityDefinitions?$select=LogicalName,EntitySetName` and filter client-side. |
+| `$top`, `$orderby`, or `$count` on `EntityDefinitions` | **HTTP 400** (`The query parameter is not supported`) | Omit `$top`, `$orderby`, and `$count` on metadata endpoints; filter/sort client-side. |
+| `$select=MaxLength` / `Format` / `OptionSet` / `Targets` on base `EntityDefinitions(...)/Attributes` | **HTTP 400** (`Could not find a property named '...' on type 'Microsoft.Dynamics.CRM.AttributeMetadata'` or `0x80044183`) | Use `client.tables.list_columns(table, typed=True)` (SDK) or `dataverse data describe --table <logicalname> --include all --json`. For raw OData, cast to the derived type first (e.g., `/Attributes/Microsoft.Dynamics.CRM.StringAttributeMetadata?$select=LogicalName,MaxLength`). |
+| `GET /api/data/v9.2/$metadata` with `Accept: application/json` | **HTTP 415** (Unsupported Media Type) or **HTTP 400** (`Accept: application/json, application/xml` when `-H` appends on CLI `<=1.0.100`) | Prefer `client.tables.list_columns(table, typed=True)`, `dataverse data describe`, or `EntityDefinitions`. If CSDL XML is genuinely needed via Python `urllib`, replace `headers["Accept"] = "application/xml"` (do not keep `application/json`). |
 
-```
-GET /api/data/v9.2/EntityDefinitions?$filter=startswith(LogicalName,'new_')  # BROKEN
-```
+```text
+# BROKEN — 501 Not Implemented (startswith and contains unsupported on Metadata Entities)
+GET api/data/v9.2/EntityDefinitions?$filter=startswith(LogicalName,'new_')
+GET api/data/v9.2/EntityDefinitions?$filter=contains(LogicalName,'budget')
 
-To retrieve metadata for multiple custom tables, query each table individually:
-```python
-GET /api/data/v9.2/EntityDefinitions(LogicalName='new_projectbudget')?$select=LogicalName,EntitySetName
-```
+# BROKEN — 400 Bad Request ($top/$orderby unsupported; MaxLength is on StringAttributeMetadata, not base AttributeMetadata)
+GET api/data/v9.2/EntityDefinitions?$top=10
+GET api/data/v9.2/EntityDefinitions(LogicalName='account')/Attributes?$select=LogicalName,MaxLength
 
-Or query all and filter client-side:
-```python
-GET /api/data/v9.2/EntityDefinitions?$select=LogicalName,EntitySetName
+# WORKING — single table by LogicalName, or list all and filter client-side
+GET api/data/v9.2/EntityDefinitions(LogicalName='new_projectbudget')?$select=LogicalName,EntitySetName
+GET api/data/v9.2/EntityDefinitions?$select=LogicalName,EntitySetName
+GET api/data/v9.2/EntityDefinitions(LogicalName='account')/Attributes/Microsoft.Dynamics.CRM.StringAttributeMetadata?$select=LogicalName,MaxLength
 ```

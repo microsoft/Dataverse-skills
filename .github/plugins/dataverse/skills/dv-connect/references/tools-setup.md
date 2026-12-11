@@ -12,7 +12,7 @@ Check all in parallel. Install any that are missing.
 | .NET SDK | `dotnet --version` | `winget install Microsoft.DotNet.SDK.9` |
 | Python 3 | `python --version` | `winget install Python.Python.3.12` |
 | Node.js | `node --version` | `winget install OpenJS.NodeJS.LTS` |
-| Dataverse CLI | `npm list -g @microsoft/dataverse` (shows `@microsoft/dataverse@<version>` if installed; `(empty)` if not) | `npm install -g @microsoft/dataverse@latest` (install **only if missing**; do NOT re-run on every connect -- upgrade explicitly. Each `@latest` fetch hits the npm registry, which managed-device policy blocks with a security prompt) |
+| Dataverse CLI | `npm list -g @microsoft/dataverse` (`dataverse --version`, `-v`, and `version` are unsupported on CLI `<=1.0.100` and exit non-zero; use `dataverse --help` for usage) | `npm install -g @microsoft/dataverse@latest` (install **only if missing**; do NOT re-run on every connect -- upgrade explicitly. Each `@latest` fetch hits the npm registry, which managed-device policy blocks with a security prompt) |
 | Git | `git --version` | `winget install Git.Git` |
 
 After any `winget` install, the new tool may not be in PATH until the shell is restarted. If a tool is not found immediately after install, ask the user to close and reopen the terminal (if running in Claude Code, remind them to resume the session correctly: "Remember to **use `claude --continue` to resume the session** without losing context"), then proceed.
@@ -209,9 +209,10 @@ A valid auth token proves *identity*, not *customization rights*. Check the **ef
 **Do not preflight by listing role names.** Role-name listing misses privileges granted through **team roles** or **custom roles**, and can pass a user whose named role lacks the effective privilege (or fail one who has it via a team). Use the `RetrieveUserSetOfPrivilegesByNames` function bound to the systemuser -- it returns the privileges the user actually holds **through their roles and team membership**, in one call:
 
 ```bash
-# 1. Who am I? (returns UserId). --context carries plugin/skill/agent attribution.
+# 1. Who am I? (returns UserId). Omit leading / on --path (leading / fails on macOS/Linux & Git Bash).
+#    --context carries plugin/skill/agent attribution.
 dataverse api request --target dataverse --method GET \
-  --path "/api/data/v9.2/WhoAmI" --environment <DATAVERSE_URL> \
+  --path "api/data/v9.2/WhoAmI" --environment <DATAVERSE_URL> \
   --context "app=dataverse-skills/<ver>;skill=dv-connect;agent=<agent>"
 
 # 2. Check EFFECTIVE privileges for the operations you're about to run.
@@ -219,10 +220,21 @@ dataverse api request --target dataverse --method GET \
 #    privileges the task needs (see the operation map below). Single-quote the
 #    --path so the JSON array's quotes survive the shell.
 dataverse api request --target dataverse --method GET \
-  --path '/api/data/v9.2/systemusers(<UserId>)/Microsoft.Dynamics.CRM.RetrieveUserSetOfPrivilegesByNames(PrivilegeNames=@p)?@p=["prvCreateEntity","prvCreateAttribute"]' \
+  --path 'api/data/v9.2/systemusers(<UserId>)/Microsoft.Dynamics.CRM.RetrieveUserSetOfPrivilegesByNames(PrivilegeNames=@p)?@p=["prvCreateEntity","prvCreateAttribute"]' \
   --environment <DATAVERSE_URL> \
   --context "app=dataverse-skills/<ver>;skill=dv-connect;agent=<agent>"
 ```
+
+### Dataverse CLI verb map (avoid hallucinated subcommands)
+
+| Wrong (exits 1) | Correct command / surface |
+|---|---|
+| `dataverse --version` / `-v` / `version` (unsupported on CLI `<=1.0.100`) | `npm list -g @microsoft/dataverse` or `dataverse --help` |
+| `dataverse data list` / `dataverse query` | `dataverse data query --table <entityset> ...` |
+| `dataverse api get` / `dataverse request` | `dataverse api request --target dataverse --method GET --path "api/data/v9.2/..."` |
+| `dataverse metadata` / `dataverse table` | Python SDK (`dv-metadata`) or `dataverse data describe --table <logicalname>` |
+| `dataverse solution` / `solution export` | PAC CLI (`pac solution ...`) or SDK (`dv-solution`) |
+| `dataverse auth login` / `status` / `use` / `profile list` / `whoami` | `dataverse auth create` / `who` / `select` / `list`, `dataverse org who` |
 
 A required privilege is granted when it appears in the returned privilege set; if it's absent, the operation will fail on the first write -- stop and surface a least-privilege fix.
 
