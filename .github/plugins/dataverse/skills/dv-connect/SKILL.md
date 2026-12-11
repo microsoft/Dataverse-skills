@@ -48,9 +48,7 @@ Check each tool independently -- report all missing tools at once. See [tools-se
 | .NET SDK | `dotnet --version` |
 | Azure CLI | `az --version` |
 
-.NET SDK is needed for PAC CLI but NOT for the Dataverse CLI (the npm package bundles its own runtime). Node.js powers the Dataverse CLI npm package (`@microsoft/dataverse`), which is used as the MCP proxy and for scripted data plane actions. Azure CLI is used as a fallback for environment discovery when PAC CLI isn't available (see [mcp-configuration.md](references/mcp-configuration.md) Step 3b). GitHub CLI is not needed for connecting — it's used later for ALM/CI/CD scenarios (see `dv-solution`).
-
-If any tool is missing, install it (see [tools-setup.md](references/tools-setup.md)), then verify. If `winget` installs a tool but it's not in PATH, ask the user to restart the terminal.
+.NET SDK is needed for PAC CLI only (Dataverse CLI bundles its runtime). Node.js powers `@microsoft/dataverse` (MCP proxy and scripted data plane); Azure CLI is an env-discovery fallback when PAC is unavailable ([mcp-configuration.md](references/mcp-configuration.md) Step 3b); GitHub CLI is only needed later for ALM (`dv-solution`). Install any missing tool ([tools-setup.md](references/tools-setup.md)) and verify; if `winget` leaves a tool off PATH, ask the user to restart the terminal.
 
 After Python is confirmed, check if deps are already present before installing:
 ```
@@ -92,10 +90,11 @@ pac auth list   # PAC profiles are still useful for env discovery / pac org list
 **If `dataverse auth who` shows a profile and its environment matches the user's target:**
 - Reuse it. Set `DATAVERSE_URL` and `TENANT_ID` from the profile.
 
-**If no DV CLI profile exists (or it points at the wrong environment):**
-- Ask: "Do you want to connect to an existing environment or create a new one?"
+**Discovering without a URL:** run `pac org list` / `pac admin list` (or query Global Discovery `https://globaldisco.crm.dynamics.com/api/discovery/v2.0/Instances`), present choices for user selection, and never invent a URL. If no DV CLI profile matches, ask whether to connect to an existing environment or create a new one.
 
-**Before selecting, check for tenant/region mismatch.** If the target URL uses a different region than the authenticated account's environments, create a new profile for the correct tenant rather than reuse the old one:
+**Switching environments safely (verify BEFORE editing `.env`):** authenticate/select the target profile and verify URL + tenant via `dataverse org who` / `pac org who` / `WhoAmI` **before** overwriting `DATAVERSE_URL` or `TENANT_ID` in `.env`, so a failed switch leaves `.env` untouched. For wrong-URL, missing-permissions, and tenant-mismatch recovery, see [`references/environment-switching.md`](references/environment-switching.md).
+
+**Check for tenant/region mismatch:** if the target URL is in another tenant/region, create a new profile rather than reusing the old one:
 
 ```
 dataverse auth create --environment <url>          # interactive (WAM broker on Windows → no browser tab)
@@ -199,7 +198,7 @@ if missing:
         f.write("\n" + "\n".join(missing) + "\n")
 ```
 
-**Skip condition:** `.env` already exists with all required values.
+**Skip condition:** `.env` already exists with all required values. **Secret hygiene:** never dump raw `.env` values (`cat .env`) to stdout — check key names only or mask values.
 
 ---
 
@@ -233,6 +232,15 @@ python scripts/auth.py --check
 - `python scripts/auth.py --check` prints a device-code URL → browser/WAM cache has no Python-reusable token. **Auto-fix:** re-run `dataverse auth create --environment <url> --deviceCode`, then retry. If it *still* prompts, check `pip show msal msal-extensions`. **Headless hosts** (ChatGPT / Codex cloud / CI): `dataverse auth create` can't persist here — don't loop (see [headless-hosts.md](references/headless-hosts.md)).
 - `python scripts/auth.py --check` prints `NOT REACHABLE` with a connection/timeout error → the org domain is blocked by network egress, not auth. Do NOT report success or a count — see [headless-hosts.md](references/headless-hosts.md) remediation.
 - Other Python error → check SDK install and `.env`.
+
+### Live organization identity and current version (read-only)
+
+Do not read `organization` for current version or unique name: `organization` has **no `version` column**, `organization.initialversion` is provisioning version only (not current product version), and `organization.uniquename` is frequently `null` in Aurora/online orgs. Call the read-only unbound Web API functions via `dataverse api request` (with `--context`) or injected `scripts/auth.py` `get_token()` + `get_plugin_headers("dv-connect", token)` — **not** `mcp:invoke_api` (Custom APIs only):
+
+- `GET api/data/v9.2/RetrieveCurrentOrganization(AccessType=Microsoft.Dynamics.CRM.EndpointAccessType'Default')` → `Detail.UniqueName`, `Detail.OrganizationId`, `Detail.OrganizationVersion`, `Detail.Endpoints` (authoritative match against `DATAVERSE_URL`).
+- `GET api/data/v9.2/RetrieveVersion()` → `Version` (authoritative current Dataverse version).
+
+When verifying an existing process/CI connection, **do not** call deprecated `client.get(...)`, override `TENANT_ID`/tenant, or trigger interactive/device-code login.
 
 Before metadata work, also confirm the account has the `prvCreateEntity` customization privilege — see [tools-setup.md](references/tools-setup.md#privilege-preflight).
 
@@ -302,27 +310,13 @@ This proves end-to-end wiring: auth, tenant consent, environment allowlist, and 
 Only when **both** checks pass is the setup verified.
 
 **Interpreting failures:**
+- Check 1 fails (not ✓ Connected): server cannot start — re-run Step 6 and verify `npx`/Node.js and MCP config.
+- Check 1 passes, Check 2 fails: server starts but cannot read Dataverse — diagnose with `--validate`:
 
-- If Check 1 fails (server not ✓ Connected): the MCP server itself cannot start. Re-run Step 6 and check that `npx`/Node.js are installed and the MCP registration succeeded.
-- If Check 1 passes but Check 2 fails (server starts but `describe`/`search` errors): the server can speak MCP but cannot reach or read Dataverse. Run `--validate` below to diagnose.
-
-**Diagnostic — `--validate` (for failure investigation only):**
 ```
 npx @microsoft/dataverse mcp {DATAVERSE_URL} --validate
 ```
-This exercises two Dataverse MCP endpoints with a fresh authentication handshake and reports detailed errors (auth, allowlist, consent, endpoint reachability):
-
-- **GA / Production endpoint** — `{DATAVERSE_URL}/api/mcp`. This is the one the plugin actually uses at runtime.
-- **Preview endpoint** — `{DATAVERSE_URL}/api/mcp_preview`. Opt-in per environment; not used by the plugin.
-
-**Do not use `--validate` as a success gate on first-time setup.** On a freshly configured workspace, the token cache hasn't warmed up, so `--validate` can fail with `MsalClientException` or `403` while MCP is actually working fine on subsequent real calls. Reserve `--validate` for diagnosing a confirmed failure in Check 1 or Check 2.
-
-**How to read `--validate` output:**
-
-- **Look at the GA / Production endpoint (`/api/mcp`) result first.** If this passes, MCP will work for normal plugin usage regardless of what the Preview endpoint reports.
-- **A `403 Forbidden` on the Preview endpoint (`/api/mcp_preview`) is expected for most environments.** Preview is opt-in per environment; if your environment hasn't enabled it, the Preview check will always fail. This does not indicate a broken setup.
-- **Ignore the overall exit code and the `⚠ Partial success` warning in this case.** The validator returns exit code `1` (failure) unless BOTH `/api/mcp` and `/api/mcp_preview` pass. Because most environments don't enable the Preview endpoint, `--validate` will exit `1` even when MCP is fully functional via the GA endpoint. Focus on per-endpoint results, not the aggregate status.
-- **If the GA endpoint (`/api/mcp`) fails:** that's the real signal to investigate — auth, tenant consent, environment allowlist, or endpoint reachability.
+**Do not use `--validate` as a first-time setup gate** (a cold cache can report `MsalClientException`/`403` while real calls succeed). Focus on the **GA endpoint (`/api/mcp`)**; a `403 Forbidden` on the opt-in **Preview endpoint (`/api/mcp_preview`)** is normal and causes exit code `1` / `⚠ Partial success` even when GA MCP works. Investigate auth, consent, allowlist, or reachability only when `/api/mcp` fails.
 
 ### MCP Server Capabilities
 
@@ -330,21 +324,10 @@ For what MCP can and can't do (data CRUD + batch up to 25, table/column creation
 
 After verifying MCP works, tell the user:
 
-> ✅ Connected to Dataverse at `{DATAVERSE_URL}`. Tools installed, authenticated, MCP live.
->
-> You can now:
-> - Create tables, columns, and relationships (`dv-metadata`)
-> - Write and import data (`dv-data`)
-> - Query and analyze data (`dv-query`)
-> - Export and promote solutions (`dv-solution`)
->
-> To create your first solution, see the `dv-solution` skill.
-> To load sample data (accounts, contacts, opportunities), ask: "Load demo data into my Dataverse environment."
+> ✅ Connected to Dataverse at `{DATAVERSE_URL}` — tools installed, authenticated, MCP live. Next: schema (`dv-metadata`), writes (`dv-data`), queries (`dv-query`), solutions (`dv-solution`), or ask to load demo data.
 
 ---
 
 ## Supported Agents
 
-This plugin's skills are natively loaded by **GitHub Copilot CLI**, **Claude Code CLI**, **Gemini CLI**, and **Antigravity CLI** when installed as a plugin. No manual context loading is needed.
-
-The PAC CLI commands, Python scripts, and XML templates work identically across hosts.
+Skills load natively in **GitHub Copilot CLI**, **Claude Code CLI**, **Gemini CLI**, and **Antigravity CLI**; PAC CLI commands, Python scripts, and XML templates work identically across hosts.

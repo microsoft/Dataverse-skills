@@ -278,26 +278,11 @@ When you create records that set this lookup, you need the **navigation property
 
 ## Adding a Table to a Solution
 
-After creating a table via API, add it to your solution so it gets pulled on export:
+Create the solution **before** tables/columns (`add_columns` has no `solution=`; adding table `ComponentType: 1` includes its custom columns):
 ```
-pac solution add-solution-component \
-  --solutionUniqueName <SOLUTION_NAME> \
-  --component <SchemaName> \
-  --componentType 1 \
-  --environment <url>
+pac solution add-solution-component --solutionUniqueName <SOLUTION_NAME> --component <SchemaName> --componentType 1 --environment <url>
 ```
-Component type `1` = Entity (Table). See dv-solution for the full type code list.
-
-Or via Web API:
-```python
-# POST to /api/data/v9.2/AddSolutionComponent
-body = {
-    "ComponentId": "<entity-metadata-id>",
-    "ComponentType": 1,       # 1 = Entity
-    "SolutionUniqueName": "<SOLUTION_NAME>",
-    "AddRequiredComponents": True
-}
-```
+No `client.api` exists — call `AddSolutionComponent` via `dataverse api request` (or `get_plugin_headers`). Full details & mixed-case `IntEnum` labels: [`references/choices-and-solutions.md`](references/choices-and-solutions.md).
 
 ---
 

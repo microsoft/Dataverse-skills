@@ -58,6 +58,7 @@ When the user asks a question about their data, pick the approach by **what they
 | "load into notebook" / interactive analysis | **`client.query.builder(t).select(...).execute().to_dataframe()`** | pandas native |
 | "find duplicates" / complex filter | `client.records.list(table, filter=...)` or **QueryBuilder** | SDK handles pagination |
 | Simple filtered read (<5K rows) | **CLI** `dataverse data query --sql "SELECT ..."`, or **`client.query.sql()`** | Lightweight single call |
+| "org identity / current Dataverse version" | Unbound Web API `RetrieveCurrentOrganization` / `RetrieveVersion` via `dataverse api request` or `get_plugin_headers` (not `mcp:invoke_api`) | `organization` has no `version` column; `initialversion` is provisioning-only |
 
 **Key principle:** Let the server do the work. For single-table aggregation, use `$apply` (raw) or `client.query.sql()` GROUP BY — both run server-side and return only grouped results. For cross-table questions, prefer a server-side `sql()` JOIN (INNER/LEFT) or `fetchxml()` link-entity; when SQL can't express it, pull each table via `client.query.builder(t).select(...).execute().to_dataframe()` and `pd.merge()` — the merge is sub-second; the bottleneck is network transfer, which `select` minimizes.
 
@@ -196,6 +197,10 @@ Each record is a `Record` object that supports dict-like access: `r["column"]`, 
 
 > **Migrating from `records.get()`:** `records.get()` is deprecated on the GA SDK. Replace `for page in client.records.get(...): for r in page:` with `for r in client.records.list(...):` (flat), or keep the page loop using `list_pages(...)`. Replace a by-GUID `records.get(table, guid)` with `records.retrieve(table, guid)` (returns `None` if not found).
 
+### Filtering active interactive `systemuser` records
+
+For active interactive users, filter on **`isdisabled eq false and accessmode eq 0`**. Do **not** assume `islicensed eq true` guarantees interactive access mode (licensed accounts can still be non-interactive or administrative). `systemuser.accessmode` values: `0` = Read-Write (interactive), `1` = Administrative, `2` = Read, `3` = Support User, `4` = Non-interactive, `5` = Delegated Admin.
+
 ---
 
 ## Fetch a Single Record by ID
@@ -270,6 +275,13 @@ The raw OData `$apply` transform is the one pattern with no SDK method. The SDK 
 - **`$expand` on N:N relationships:** prefer SDK `client.records.list(<table>, expand=["<n:n_nav>"])` / `builder().expand()`. Raw form: `GET /<entitySet>?$expand=<n:n_nav>($select=...)` — single page only; follow `@odata.nextLink` for >5,000 results.
 - **`$apply` for aggregations:** runs server-side, returns grouped results in one call. Patterns: `groupby((col),aggregate(metric with sum as total))`, `aggregate($count as count)`, `aggregate(amount with average as avg)`. 50K source-record limit.
 - **Cross-table aggregation:** `$apply` only works within one entity set. Prefer `client.query.sql()` (INNER/LEFT JOIN + GROUP BY) or `fetchxml()` link-entity; else pull each table via `client.query.builder(t).select(...).execute().to_dataframe()` → `pd.merge()` → `groupby()`. Always pass `select`; without it transfers 10-20x more data.
+
+### Live organization identity and current version (read-only)
+
+Do not query `organization` for current version or unique name: `organization` has **no `version` column**, `organization.initialversion` is provisioning version only (not current product version), and `organization.uniquename` is frequently `null` in Aurora/online orgs. Call the read-only unbound Web API functions via `dataverse api request --target dataverse --method GET --path "/api/data/v9.2/<function>" --context "app=dataverse-skills/<ver>;skill=dv-query;agent=<agent>"` or injected `scripts/auth.py` `get_token()` + `get_plugin_headers("dv-query", token)` — **not** `mcp:invoke_api` (Custom APIs only) and **not** deprecated `client.get(...)`:
+
+- `GET api/data/v9.2/RetrieveCurrentOrganization(AccessType=Microsoft.Dynamics.CRM.EndpointAccessType'Default')` → `Detail.UniqueName`, `Detail.OrganizationId`, `Detail.OrganizationVersion`, `Detail.Endpoints` (authoritative match against `DATAVERSE_URL`).
+- `GET api/data/v9.2/RetrieveVersion()` → `Version` (authoritative current Dataverse version).
 
 ## QueryBuilder — Fluent Query API
 
