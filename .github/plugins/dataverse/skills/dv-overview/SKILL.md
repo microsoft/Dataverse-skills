@@ -25,12 +25,13 @@ Dataverse / Power Platform work for **every persona** — builders and agent dev
 | Environment administration — bulk delete, retention/archival, org & OrgDB settings, recycle bin | `dv-admin` |
 | Security & access — roles, users, application users, business units, self-elevation (PAC CLI) | `dv-security` |
 
-**Model-driven apps:** the building blocks (tables, forms, views) are covered by `dv-metadata`; composing the app shell itself — site map and navigation — is **not yet** a first-class skill.
+**Model-driven apps:** tables/forms/views are covered by `dv-metadata`; app-shell site map/navigation is **not yet** a first-class skill.
 
 **Out of scope (no shipped skill):**
 
-- **Authoring/registering C# plugins and Custom APIs** — scaffolding/registering C# plugin assemblies and defining/registering new Custom APIs are **not covered** by any shipped skill (`dv-data` covers *invoking* existing Custom APIs via `dataverse api invoke`, `erp-xpp` covers F&O X++ `ICustomAPI`, `dv-solution` packages existing components, and `pac plugin push` updates registered assemblies)
-- **Canvas apps** (`pac canvas` / maker portal), **Power Automate flows** (maker portal / Management API), **Azure infrastructure** beyond SP setup, **Business Central** / other Dynamics products
+- **Authoring/registering C# plugins and new Custom APIs** — **not covered** by any shipped skill (`dv-data` *invokes* existing Custom APIs via `dataverse api invoke`; `erp-xpp` covers F&O X++ `ICustomAPI`; `dv-solution` packages existing components; `pac plugin push` updates registered assemblies)
+- **Canvas apps** (`pac canvas`/maker portal), **Power Automate flows** (maker portal/Management API), **Azure infrastructure** beyond SP setup, **Business Central**/other Dynamics products
+- **Refusal boundary:** on out-of-scope or `Do not execute` prompts (e.g., C# plugins / Custom APIs), refuse cleanly without scaffolding project or source files.
 
 ---
 

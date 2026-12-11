@@ -104,7 +104,7 @@ dataverse api request --target dataverse --method GET \
 
 If the first query returns no row, the sign-in identity may live on `domainname` (the AAD UPN) rather than `internalemailaddress` (Primary Email) — retry with `%24filter=domainname eq '<upn>'`, or `azureactivedirectoryobjectid eq '<objectid>'` when you assigned by object id. A missing row is not proof the grant failed.
 
-If the target role is absent, the assignment did not take — re-run, read the output, or fall back to self-elevate.
+If the target role is absent, the assignment did not take. **On read-only post-assignment verification requests, report the observed roles (and whether the target role is present) and stop — do not propose or execute follow-up `assign-user` or `self-elevate` mutations.** Only inspect prior output, re-run `assign-user`, or offer `self-elevate` (under its confirmation protocol) when the user explicitly asks to grant or remediate access.
 
 ### SDK Fallback (Discovery, Verification, and Headless Hosts)
 
@@ -139,7 +139,7 @@ print("Matching roles:", len(role_matches))
 ```
 
 - When looking up the currently authenticated identity without an email/UPN, resolve `UserId` via `WhoAmI` (or filter active `systemuser` records) and read `systemuserroles_association($select=name)` on that `systemuserid`.
-- For verification after `pac admin assign-user`, treat success strictly as the target role name appearing in `systemuserroles_association` on the same environment — never rely on exit code 0 alone.
+- For verification after `pac admin assign-user`, treat success strictly as the target role name appearing in `systemuserroles_association` on the same environment — never rely on exit code 0 alone. On read-only verification requests, report observed roles without proposing follow-up `assign-user`/`self-elevate` mutations.
 
 ---
 

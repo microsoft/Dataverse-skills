@@ -54,7 +54,11 @@ Never overwrite `.env` before confirming the new environment is reachable and au
    dataverse org who --context "app=dataverse-skills/<ver>;skill=dv-connect;agent=<agent>"
    pac org who --environment <target-url>
    ```
-   Confirm the returned environment URL, organization ID, and tenant ID match the user's intended target (and `WhoAmI` resolves the expected user/principal).
+   Confirm the returned environment URL, organization ID, and tenant ID match the user's intended target (and `WhoAmI` resolves the expected user/principal). For live organization identity and current Dataverse version (when `organization.uniquename` is `null` and because `organization` has no `version` column while `initialversion` is provisioning-only), call the read-only unbound Web API functions via `dataverse api request` (with `--context`) or `scripts/auth.py` `get_token()` + `get_plugin_headers("dv-connect", token)` — not `mcp:invoke_api`:
+   ```bash
+   dataverse api request --target dataverse --method GET --path "/api/data/v9.2/RetrieveCurrentOrganization(AccessType=Microsoft.Dynamics.CRM.EndpointAccessType'Default')" --context "app=dataverse-skills/<ver>;skill=dv-connect;agent=<agent>"
+   dataverse api request --target dataverse --method GET --path "/api/data/v9.2/RetrieveVersion()" --context "app=dataverse-skills/<ver>;skill=dv-connect;agent=<agent>"
+   ```
 4. **Update `.env` only after Step 3 passes:** update `DATAVERSE_URL` and `TENANT_ID` (preserving non-secret attribution keys `MCP_CLIENT_ID`, `DATAVERSE_PLUGIN_VERSION`, `DATAVERSE_PLUGIN_AGENT`, and any CI service-principal path `CLIENT_ID` / `CLIENT_CERTIFICATE_PATH` if applicable).
 5. **Re-verify the Python SDK path:**
    ```bash

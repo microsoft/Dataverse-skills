@@ -48,9 +48,7 @@ Check each tool independently -- report all missing tools at once. See [tools-se
 | .NET SDK | `dotnet --version` |
 | Azure CLI | `az --version` |
 
-.NET SDK is needed for PAC CLI but NOT for the Dataverse CLI (the npm package bundles its own runtime). Node.js powers the Dataverse CLI npm package (`@microsoft/dataverse`), which is used as the MCP proxy and for scripted data plane actions. Azure CLI is used as a fallback for environment discovery when PAC CLI isn't available (see [mcp-configuration.md](references/mcp-configuration.md) Step 3b). GitHub CLI is not needed for connecting — it's used later for ALM/CI/CD scenarios (see `dv-solution`).
-
-If any tool is missing, install it (see [tools-setup.md](references/tools-setup.md)), then verify. If `winget` installs a tool but it's not in PATH, ask the user to restart the terminal.
+.NET SDK is needed for PAC CLI only (Dataverse CLI bundles its runtime). Node.js powers `@microsoft/dataverse` (MCP proxy and scripted data plane); Azure CLI is an env-discovery fallback when PAC is unavailable ([mcp-configuration.md](references/mcp-configuration.md) Step 3b); GitHub CLI is only needed later for ALM (`dv-solution`). Install any missing tool ([tools-setup.md](references/tools-setup.md)) and verify; if `winget` leaves a tool off PATH, ask the user to restart the terminal.
 
 After Python is confirmed, check if deps are already present before installing:
 ```
@@ -235,6 +233,15 @@ python scripts/auth.py --check
 - `python scripts/auth.py --check` prints `NOT REACHABLE` with a connection/timeout error → the org domain is blocked by network egress, not auth. Do NOT report success or a count — see [headless-hosts.md](references/headless-hosts.md) remediation.
 - Other Python error → check SDK install and `.env`.
 
+### Live organization identity and current version (read-only)
+
+Do not read `organization` for current version or unique name: `organization` has **no `version` column**, `organization.initialversion` is provisioning version only (not current product version), and `organization.uniquename` is frequently `null` in Aurora/online orgs. Call the read-only unbound Web API functions via `dataverse api request` (with `--context`) or injected `scripts/auth.py` `get_token()` + `get_plugin_headers("dv-connect", token)` — **not** `mcp:invoke_api` (Custom APIs only):
+
+- `GET api/data/v9.2/RetrieveCurrentOrganization(AccessType=Microsoft.Dynamics.CRM.EndpointAccessType'Default')` → `Detail.UniqueName`, `Detail.OrganizationId`, `Detail.OrganizationVersion`, `Detail.Endpoints` (authoritative match against `DATAVERSE_URL`).
+- `GET api/data/v9.2/RetrieveVersion()` → `Version` (authoritative current Dataverse version).
+
+When verifying an existing process/CI connection, **do not** call deprecated `client.get(...)`, override `TENANT_ID`/tenant, or trigger interactive/device-code login.
+
 Before metadata work, also confirm the account has the `prvCreateEntity` customization privilege — see [tools-setup.md](references/tools-setup.md#privilege-preflight).
 
 ---
@@ -317,21 +324,10 @@ For what MCP can and can't do (data CRUD + batch up to 25, table/column creation
 
 After verifying MCP works, tell the user:
 
-> ✅ Connected to Dataverse at `{DATAVERSE_URL}`. Tools installed, authenticated, MCP live.
->
-> You can now:
-> - Create tables, columns, and relationships (`dv-metadata`)
-> - Write and import data (`dv-data`)
-> - Query and analyze data (`dv-query`)
-> - Export and promote solutions (`dv-solution`)
->
-> To create your first solution, see the `dv-solution` skill.
-> To load sample data (accounts, contacts, opportunities), ask: "Load demo data into my Dataverse environment."
+> ✅ Connected to Dataverse at `{DATAVERSE_URL}` — tools installed, authenticated, MCP live. Next: schema (`dv-metadata`), writes (`dv-data`), queries (`dv-query`), solutions (`dv-solution`), or ask to load demo data.
 
 ---
 
 ## Supported Agents
 
-This plugin's skills are natively loaded by **GitHub Copilot CLI**, **Claude Code CLI**, **Gemini CLI**, and **Antigravity CLI** when installed as a plugin. No manual context loading is needed.
-
-The PAC CLI commands, Python scripts, and XML templates work identically across hosts.
+Skills load natively in **GitHub Copilot CLI**, **Claude Code CLI**, **Gemini CLI**, and **Antigravity CLI**; PAC CLI commands, Python scripts, and XML templates work identically across hosts.
