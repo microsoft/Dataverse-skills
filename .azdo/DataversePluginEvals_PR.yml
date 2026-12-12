@@ -112,6 +112,11 @@ steps:
     tokenScope: '$(BicEvalTokenScope)'
     concurrency: ${{ parameters.concurrency }}
     serviceName: 'DataverseSkillsPlugin'
+    # Evaluation gate event tracking (LocalEvalRunner #753): team, agentName, and pipelineType
+    # are required so PR-gate runs appear in BIC Evaluation Service Kusto gate reporting.
+    team: 'Dataverse Skills'
+    agentName: 'DataverseSkillsPlugin'
+    pipelineType: 'PR'
     # Resolve the external eval script from the checked-out LocalEvalRunner repo:
     # $(Build.SourcesDirectory)/LocalEvalRunner/.pipelines/scripts/execute-biceval.ps1
     scriptsDirectory: 'LocalEvalRunner/.pipelines/scripts'
