@@ -8,9 +8,15 @@ through the `@microsoft/dataverse` npm package.
 
 ## Connect from a web client
 
-| Surface | Who provides the Microsoft Entra app | Microsoft Learn setup |
-| --- | --- | --- |
-| ChatGPT Web | Your organization | [Connect ChatGPT Web to Dataverse](https://learn.microsoft.com/power-apps/maker/data-platform/data-platform-mcp-chatgpt-web) |
+**Review previews only.** These temporary Microsoft Learn links may require reviewer access. They are not published customer URLs. Start with the [web-client overview (review preview)](https://review.learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-other-clients?branch=pr-en-us-12994).
+
+| Surface | Connection type | Who provides the Microsoft Entra app? | Microsoft Learn setup |
+| --- | --- | --- | --- |
+| ChatGPT Web | Remote Dataverse MCP endpoint | Your organization | [ChatGPT setup (review preview)](https://review.learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-chatgpt-web?branch=pr-en-us-12994) |
+| Claude Web | Remote Dataverse MCP endpoint | Your organization | [Claude setup (review preview)](https://review.learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-claude-web?branch=pr-en-us-12994) |
+| Cursor Web | Remote Dataverse MCP endpoint | Your organization | [Cursor setup (review preview)](https://review.learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-cursor-web?branch=pr-en-us-12994) |
+| Grok Web | Remote Dataverse MCP endpoint | Your organization | [Grok setup (review preview)](https://review.learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-grok-web?branch=pr-en-us-12994) |
+| Lovable Web | Built-in Microsoft Dataverse connector (App + chat), not a custom MCP server | Lovable for App + chat; your organization for the separate app-user option | [Lovable setup (review preview)](https://review.learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-lovable-web?branch=pr-en-us-12994) |
 
 ## Connect using the local proxy
 
