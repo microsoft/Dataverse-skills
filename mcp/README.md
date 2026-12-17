@@ -16,7 +16,7 @@ through the `@microsoft/dataverse` npm package.
 | Claude Web | Remote Dataverse MCP endpoint | Your organization | [Claude setup (review preview)](https://review.learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-claude-web?branch=pr-en-us-12994) |
 | Cursor Web | Remote Dataverse MCP endpoint | Your organization | [Cursor setup (review preview)](https://review.learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-cursor-web?branch=pr-en-us-12994) |
 | Grok Web | Remote Dataverse MCP endpoint | Your organization | [Grok setup (review preview)](https://review.learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-grok-web?branch=pr-en-us-12994) |
-| Lovable Web | Built-in Microsoft Dataverse connector (App + chat), not a custom MCP server | Lovable for App + chat; your organization for the separate app-user option | [Lovable setup (review preview)](https://review.learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-lovable-web?branch=pr-en-us-12994) |
+| Lovable Web | Built-in Dataverse connector: shared App + chat or per-user access in a published app (not a custom MCP server) | Lovable for App + chat; your organization for the App user connector | [Lovable setup (review preview)](https://review.learn.microsoft.com/en-us/power-apps/maker/data-platform/data-platform-mcp-lovable-web?branch=pr-en-us-12994) |
 
 ## Connect using the local proxy
 
