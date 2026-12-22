@@ -78,7 +78,7 @@ The only time you write files directly is when editing something that already ex
 - **Alternate Keys** — required for upsert; create immediately after each table
 - **Metadata Propagation Delays and Lock Contention** — phased creation to avoid lock errors
 
-**Prefer the SDK for table creation** — use raw Web API only when you need full control over OwnershipType, HasActivities, or other advanced properties the SDK doesn't expose.
+**Elastic table?** `tables.create()` always makes a standard table — follow `references/elastic-tables.md`; never report success until `TableType` reads back `Elastic`.
 
 **SDK approach (use this by default):**
 
