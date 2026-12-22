@@ -153,7 +153,7 @@ When rows use a custom `partitionid`, the row ID alone doesn't identify a row:
 | Read | `client.records.list(table, filter="<table>id eq <id> and partitionid eq '<value>'")`. `client.records.retrieve()` returns `None` |
 | Update | `client.records.update(table, id, {..., "partitionid": "<value>"})`. Without `partitionid` it fails with 404 |
 | Delete one row | `dataverse api request --method DELETE` on `/api/data/v9.2/<entity set>(<id>)?partitionId=<value>`. `client.records.delete(table, id)` fails with 404 |
-| Delete many rows | `client.records.delete(table, [ids])` runs an asynchronous bulk delete |
+| Delete many rows | Repeat the single-row delete for each row. `client.records.delete(table, [ids])` filters on the ID alone, so it also deletes rows with the same ID in other partitions. Use it only when every ID is unique across the whole table |
 
 The built-in alternate key `keyfornosqlentitywithpkpartitionid` (primary key plus `partitionid`) also identifies a row in Web API paths: `<entity set>(<table>id=<id>,partitionid='<value>')`.
 
