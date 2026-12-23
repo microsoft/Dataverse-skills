@@ -48,7 +48,7 @@ On Windows, a Python `subprocess` may resolve a **different `pac` executable** t
 
 After Python is confirmed available:
 ```
-pip install --upgrade azure-identity requests PowerPlatform-Dataverse-Client pandas msal msal-extensions
+pip install --upgrade azure-identity requests "PowerPlatform-Dataverse-Client>=1.2.0" pandas msal msal-extensions
 ```
 
 ### If winget is unavailable

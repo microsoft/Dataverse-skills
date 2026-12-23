@@ -75,7 +75,7 @@ groundwork, skip only what cannot run:
 
 | `dv-connect` step | Constrained host |
 |---|---|
-| **Step 1 — Python 3 + `pip install azure-identity requests PowerPlatform-Dataverse-Client pandas msal msal-extensions`** | **KEEP (required).** The SDK / `scripts/auth.py` path fails without these. |
+| **Step 1 — Python 3 + `pip install azure-identity requests "PowerPlatform-Dataverse-Client>=1.2.0" pandas msal msal-extensions`** | **KEEP (required).** The SDK / `scripts/auth.py` path fails without these. |
 | Step 1 — Node.js / PAC CLI / Dataverse CLI / .NET SDK / Azure CLI installs | **SKIP.** They cannot run here (see "What does NOT work"). Installing them wastes time and ~1.9 GB. |
 | Step 2 / 2b — `dataverse auth create` / `pac auth create` | **SKIP.** They fail; auth is the SDK device-code path below. |
 | **Step 3 — create `.env`** (`DATAVERSE_URL`, `TENANT_ID`) | **KEEP (required).** `auth.py` reads these. Add `DATAVERSE_TOKEN_CACHE_DIR=.dataverse` only if using the last-resort cache. |
